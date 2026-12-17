@@ -109,7 +109,7 @@ For any questions, feel free to reach out to the project team members:
   - Dương Đình Hưng 
   - Phạm Hùng Cường
   - Nguyễn Đức Lâm
-  - Cao Huy Phúc
+  - Cao Hữu Phúc
   - Trần Bá Dân
 
 If you'd like to report bugs, suggest features, or contribute, please open an issue on the [Project_AI_20261](https://github.com/hung-it1508/AI_2026.1).
