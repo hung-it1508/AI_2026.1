@@ -325,7 +325,7 @@ async function updateMarkerPopupWithGeocoding(marker, lat, lon, title) {
 
     try {
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=vi`
+        `/api/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=18`
       );
       if (!response.ok) throw new Error(`Lỗi API (chi tiết): ${response.status}`);
       const data = await response.json();
@@ -356,7 +356,7 @@ async function updateMarkerPopupWithGeocoding(marker, lat, lon, title) {
 
     try {
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=17&addressdetails=1&accept-language=vi`
+        `/api/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=17`
       );
       if (!response.ok) throw new Error(`Lỗi API (ban đầu): ${response.status}`);
       const data = await response.json();
@@ -505,7 +505,7 @@ placeSearchButton.addEventListener('click', async function () {
   searchResultsContainer.innerHTML = 'Đang tìm kiếm...';
 
   try {
-    const response = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&addressdetails=1&limit=5&countrycodes=vn&viewbox=105.7,20.9,106.0,21.2&bounded=1`);
+    const response = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=15`);
 
     if (!response.ok) {
       throw new Error(`Lỗi API: ${response.status}`);

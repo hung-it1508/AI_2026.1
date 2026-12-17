@@ -1,5 +1,7 @@
 # Tệp: app.py
 import csv
+from functools import lru_cache
+import requests
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from copy import deepcopy
@@ -34,6 +36,172 @@ adj_dict_original: Dict[int, Dict[int, float]] = {}
 edges_file_original: str = 'data/fileCsv/adj_list_with_weights.csv'
 
 DEFAULT_SPEED_MPS: float = 4.17  
+
+GEOCODING_HEADERS = {
+    "User-Agent": "PathFinder-TrucBach/1.0 (https://ai-2026-1-3f1y.onrender.com/)",
+    "Accept-Language": "vi",
+}
+TRUC_BACH_VIEWBOX = "105.835,21.052,105.852,21.039"
+TRUC_BACH_BBOX = "105.835,21.039,105.852,21.052"
+
+
+def _normalize_photon_feature(feature: dict) -> Optional[dict]:
+    """Chuyển đổi GeoJSON feature từ Photon sang cấu trúc tương thích Nominatim."""
+    coords = feature.get("geometry", {}).get("coordinates", [])
+    if len(coords) < 2:
+        return None
+
+    lon, lat = coords[0], coords[1]
+    props = feature.get("properties", {})
+
+    name = props.get("name")
+    street_line = " ".join(str(p) for p in [props.get("housenumber"), props.get("street")] if p)
+    candidates = [
+        name,
+        street_line,
+        props.get("locality"),
+        props.get("district"),
+        props.get("city"),
+        props.get("postcode"),
+        props.get("country"),
+    ]
+
+    display_parts: List[str] = []
+    seen = set()
+    for part in candidates:
+        if not part:
+            continue
+        part_str = str(part).strip()
+        if not part_str:
+            continue
+        key = part_str.lower()
+        if key not in seen:
+            seen.add(key)
+            display_parts.append(part_str)
+
+    address: Dict[str, str] = {}
+    if props.get("street"):
+        address["road"] = str(props["street"])
+    if props.get("osm_key") == "amenity" and name:
+        address["amenity"] = str(name)
+    if props.get("locality"):
+        address["neighbourhood"] = str(props["locality"])
+    if props.get("district"):
+        address["city_district"] = str(props["district"])
+    if props.get("city"):
+        address["city"] = str(props["city"])
+    if props.get("postcode"):
+        address["postcode"] = str(props["postcode"])
+    if props.get("country"):
+        address["country"] = str(props["country"])
+
+    return {
+        "lat": str(lat),
+        "lon": str(lon),
+        "display_name": ", ".join(display_parts),
+        "address": address,
+    }
+
+
+@lru_cache(maxsize=256)
+def _search_places_cached(query_normalized: str, limit: int) -> Tuple[dict, ...]:
+    """Tìm địa điểm qua Nominatim (ưu tiên) và fallback sang Photon, có cache."""
+    nominatim_ok = False
+    try:
+        resp = requests.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={
+                "q": query_normalized,
+                "format": "json",
+                "addressdetails": 1,
+                "limit": limit,
+                "countrycodes": "vn",
+                "viewbox": TRUC_BACH_VIEWBOX,
+                "bounded": 1,
+                "accept-language": "vi",
+            },
+            headers=GEOCODING_HEADERS,
+            timeout=4,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if isinstance(data, list):
+                if len(data) > 0:
+                    return tuple(data)
+                nominatim_ok = True
+    except (requests.RequestException, ValueError):
+        pass
+
+    try:
+        resp = requests.get(
+            "https://photon.komoot.io/api/",
+            params={
+                "q": query_normalized,
+                "bbox": TRUC_BACH_BBOX,
+                "limit": limit,
+            },
+            headers=GEOCODING_HEADERS,
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            features = resp.json().get("features", [])
+            normalized = [
+                item for item in (_normalize_photon_feature(f) for f in features) if item is not None
+            ]
+            return tuple(normalized)
+    except (requests.RequestException, ValueError):
+        pass
+
+    if nominatim_ok:
+        return ()
+
+    raise RuntimeError("Không thể kết nối tới dịch vụ tìm kiếm địa điểm.")
+
+
+@lru_cache(maxsize=512)
+def _reverse_geocode_cached(lat_rounded: float, lon_rounded: float, zoom: int) -> dict:
+    """Reverse geocoding qua Nominatim (ưu tiên) và fallback sang Photon, có cache."""
+    try:
+        resp = requests.get(
+            "https://nominatim.openstreetmap.org/reverse",
+            params={
+                "format": "json",
+                "lat": lat_rounded,
+                "lon": lon_rounded,
+                "zoom": zoom,
+                "addressdetails": 1,
+                "accept-language": "vi",
+            },
+            headers=GEOCODING_HEADERS,
+            timeout=4,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if isinstance(data, dict) and "error" not in data and data.get("display_name"):
+                return data
+    except (requests.RequestException, ValueError):
+        pass
+
+    try:
+        resp = requests.get(
+            "https://photon.komoot.io/reverse",
+            params={
+                "lat": lat_rounded,
+                "lon": lon_rounded,
+            },
+            headers=GEOCODING_HEADERS,
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            features = resp.json().get("features", [])
+            if features:
+                normalized = _normalize_photon_feature(features[0])
+                return normalized or {"display_name": "", "address": {}}
+            return {"display_name": "", "address": {}}
+    except (requests.RequestException, ValueError):
+        pass
+
+    raise RuntimeError("Không thể kết nối tới dịch vụ định vị địa chỉ.")
 
 try:
     with open(edges_file_original, 'r', encoding='utf-8') as f:
@@ -256,6 +424,35 @@ def find_path():
         "cost_with_factors": cost_with_factors, 
         "real_distance": real_distance  
     })
+
+@app.route('/api/search', methods=['GET'])
+def api_search():
+    q = (request.args.get('q') or '').strip()
+    if len(q) < 2:
+        return jsonify([]), 200
+
+    limit = max(1, min(request.args.get('limit', 15, type=int) or 15, 25))
+    try:
+        results = _search_places_cached(q.lower(), limit)
+        return jsonify(list(results)), 200
+    except RuntimeError as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route('/api/reverse', methods=['GET'])
+def api_reverse():
+    lat = request.args.get('lat', type=float)
+    lon = request.args.get('lon', type=float)
+    zoom = request.args.get('zoom', 18, type=int) or 18
+    if lat is None or lon is None:
+        return jsonify({"error": "Thiếu tham số lat hoặc lon."}), 400
+
+    try:
+        result = _reverse_geocode_cached(round(lat, 5), round(lon, 5), zoom)
+        return jsonify(result), 200
+    except RuntimeError as e:
+        return jsonify({"error": str(e)}), 502
+
 
 if __name__ == '__main__':
     app.run(debug=True, use_reloader=False)
