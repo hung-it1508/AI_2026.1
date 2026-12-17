@@ -1,6 +1,6 @@
 # Tệp: app.py
 import csv
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from copy import deepcopy
 from typing import Dict, List, Optional, Tuple, Set 
@@ -15,8 +15,20 @@ from algorithm.greedy_best_first import greedy_best_first
 from algorithm.iterative_deepening_dfs import iddfs
 from algorithm.uniform_cost_search import uniform_cost_search
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder='ui', static_url_path='/ui')
 CORS(app)
+
+@app.route('/')
+def home():
+    return send_from_directory(app.root_path, 'index.html')
+
+@app.route('/data/fileJs/<path:filename>')
+def serve_js_data(filename):
+    return send_from_directory('data/fileJs', filename)
+
+@app.route('/data/truc_bach_boundary.geojson')
+def serve_boundary():
+    return send_from_directory('data', 'truc_bach_boundary.geojson')
 
 adj_dict_original: Dict[int, Dict[int, float]] = {}
 edges_file_original: str = 'data/fileCsv/adj_list_with_weights.csv'
