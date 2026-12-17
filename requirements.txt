@@ -3,9 +3,4 @@ Flask-CORS
 requests
 matplotlib
 networkx
-Flask
-Flask-CORS
-requests
-matplotlib
-networkx
 gunicorn
