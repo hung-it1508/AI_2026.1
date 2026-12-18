@@ -22,6 +22,10 @@ This project is a web-based smart pathfinding application built with Flask (Pyth
 
 - Extendable and modular code structure
 
+## Road data
+
+Routing uses a local [OpenStreetMap](https://www.openstreetmap.org/copyright) snapshot for Trúc Bạch. See [the data guide](getdata/README.md) for the source query, offline rebuild and validation steps. Background tiles and address lookup still require internet access.
+
 ## 🌐 Demo
 
 - You can try the **PathFinder** demo Front-end online at: [PathFinder](https://ai-2026-1-3f1y.onrender.com/)
@@ -49,7 +53,9 @@ Project_AI_20242/
 │   └── uniform_cost_search.py
 │
 ├── data/
-│   ├── fileCSV/
+│   ├── raw/truc_bach_osm.json
+│   ├── truc_bach_boundary.geojson
+│   ├── fileCsv/
 │       ├── adj_list.csv
 │       ├── adj_list_with_weights.csv
 │       ├── nodes.csv
