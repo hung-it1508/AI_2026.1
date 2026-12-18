@@ -491,6 +491,75 @@ input[type="number"] {
   /* Giảm kích thước font nút đóng */
 }
 
+/* Mũi nhọn của Leaflet xoay theo điểm gốc. Đường nối không chặn thao tác trên bản đồ. */
+#map :is(.point-popup, .path-info-leaflet-popup) .leaflet-popup-tip-container {
+  transform-origin: 50% 0;
+  margin-top: 0;
+}
+
+#map :is(.point-popup, .path-info-leaflet-popup)::before {
+  content: "";
+  position: absolute;
+  left: var(--line-x);
+  top: var(--line-y);
+  width: var(--line-length, 0);
+  height: 2px;
+  margin-top: -1px;
+  background: var(--text-color);
+  box-shadow: 0 0 0 1px var(--panel-bg);
+  opacity: 0.8;
+  transform-origin: left center;
+  transform: rotate(var(--line-angle));
+  pointer-events: none;
+  z-index: -1;
+}
+
+#map :is(.point-popup, .path-info-leaflet-popup) .leaflet-popup-content-wrapper {
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.point-popup .leaflet-popup-content {
+  max-width: min(200px, calc(100vw - 40px));
+}
+
+.path-info-leaflet-popup .leaflet-popup-content {
+  margin: 2px 6px;
+  max-width: calc(100vw - 56px);
+  line-height: 1.6;
+}
+
+#map .map-info-title {
+  display: block;
+  padding: 3px 20px 5px 0;
+  line-height: 1.35;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.map-info-title::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  background: radial-gradient(currentColor 1px, transparent 1.3px) 0 0 / 4px 4px;
+  opacity: 0.65;
+}
+
+#map .is-dragging .map-info-title {
+  cursor: grabbing;
+}
+
+.map-info-title:focus-visible {
+  outline: 2px solid var(--primary);
+  border-radius: 4px;
+}
+
 /* Màu sắc cho chữ "Điểm bắt đầu" và "Điểm kết thúc" vẫn như cũ */
 .start-point-popup .leaflet-popup-content strong {
   color: var(--success);

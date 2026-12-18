@@ -90,6 +90,132 @@ L.tileLayer("https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", {
 
 loadTrucBachBoundary();
 
+function popupTitle(text) {
+  return `<b class="map-info-title" tabindex="0" title="Kéo hoặc dùng phím mũi tên để di chuyển">${text}</b>`;
+}
+
+// Mũi nhọn nằm ở cạnh gần điểm gốc. Đường nối mảnh giúp nhận ra điểm khi kéo hộp đi xa.
+function pointPopupAt(box, x, y) {
+  const w = box.offsetWidth;
+  const h = box.offsetHeight;
+  const tip = box.querySelector(".leaflet-popup-tip-container");
+  const inset = 22;
+  const edges = [
+    { gap: y - h, x: Math.max(inset, Math.min(x, w - inset)), y: h, angle: 0 },
+    { gap: -y, x: Math.max(inset, Math.min(x, w - inset)), y: 0, angle: 180 },
+    { gap: -x, x: 0, y: Math.max(inset, Math.min(y, h - inset)), angle: 90 },
+    { gap: x - w, x: w, y: Math.max(inset, Math.min(y, h - inset)), angle: -90 }
+  ];
+  const edge = edges.reduce((a, b) => a.gap >= b.gap ? a : b);
+  tip.style.left = `${edge.x}px`;
+  tip.style.top = `${edge.y}px`;
+  tip.style.transform = `rotate(${edge.angle}deg)`;
+
+  const dx = x - edge.x;
+  const dy = y - edge.y;
+  box.style.setProperty("--line-x", `${edge.x}px`);
+  box.style.setProperty("--line-y", `${edge.y}px`);
+  box.style.setProperty("--line-angle", `${Math.atan2(dy, dx)}rad`);
+  box.style.setProperty("--line-length", `${Math.max(0, Math.hypot(dx, dy) - 3)}px`);
+}
+
+// Leaflet vẫn neo popup vào đúng tọa độ khi di chuyển hoặc phóng to bản đồ.
+// Chỉ thay đổi độ lệch hiển thị của hộp, không thay đổi vị trí điểm hay tuyến đường.
+map.on("popupopen", ({ popup }) => {
+  const box = popup.getElement();
+  if (!box.matches(".point-popup, .path-info-leaflet-popup")) return;
+
+  const container = map.getContainer();
+  const events = new AbortController();
+  const { signal } = events;
+  const autoPan = popup.options.autoPan;
+  const shift = L.point(0, 0);
+  let drag = null;
+
+  function moveBy(dx, dy) {
+    const frame = container.getBoundingClientRect();
+    const rect = box.getBoundingClientRect();
+    const left = rect.left - frame.left;
+    const top = rect.top - frame.top;
+    const anchor = map.latLngToContainerPoint(popup.getLatLng());
+    const maxX = container.clientWidth - rect.width - 8;
+    const maxY = container.clientHeight - rect.height - 8;
+    let x = Math.max(8, Math.min(left + dx, maxX));
+    let y = Math.max(8, Math.min(top + dy, maxY));
+
+    // Cho phép kéo qua điểm, nhưng khi thả phải chừa chỗ cho mũi nhọn.
+    const gap = 13;
+    if (!drag && anchor.x > x - gap && anchor.x < x + rect.width + gap &&
+        anchor.y > y - gap && anchor.y < y + rect.height + gap) {
+      const choices = [
+        [x, anchor.y - rect.height - gap], [x, anchor.y + gap],
+        [anchor.x - rect.width - gap, y], [anchor.x + gap, y]
+      ].filter(([u, v]) => u >= 8 && u <= maxX && v >= 8 && v <= maxY);
+      const distance = ([u, v]) => Math.abs(u - x) + Math.abs(v - y);
+      if (choices.length) [x, y] = choices.sort((a, b) => distance(a) - distance(b))[0];
+    }
+
+    shift.x += x - left;
+    shift.y += y - top;
+    box.style.translate = `${shift.x}px ${shift.y}px`;
+    pointPopupAt(box, anchor.x - x, anchor.y - y);
+  }
+
+  function alignPopup() {
+    // Khi điểm đã ra ngoài khung nhìn, hộp cũng đi theo điểm.
+    if (map.getBounds().contains(popup.getLatLng())) moveBy(0, 0);
+  }
+
+  const resize = new ResizeObserver(alignPopup);
+  resize.observe(box);
+  map.on("moveend resize", alignPopup);
+  alignPopup();
+
+  box.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary || !event.target.closest(".map-info-title")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    popup.options.autoPan = false;
+    popup.bringToFront();
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    box.setPointerCapture(event.pointerId);
+    box.classList.add("is-dragging");
+  }, { signal });
+
+  box.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== drag?.id) return;
+    moveBy(event.clientX - drag.x, event.clientY - drag.y);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  }, { signal });
+
+  box.addEventListener("lostpointercapture", (event) => {
+    if (event.pointerId !== drag?.id) return;
+    drag = null;
+    box.classList.remove("is-dragging");
+    alignPopup();
+  }, { signal });
+
+  box.addEventListener("keydown", (event) => {
+    if (!event.target.matches(".map-info-title")) return;
+    const step = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    popup.options.autoPan = false;
+    moveBy(...step);
+  }, { signal });
+
+  popup.once("remove", () => {
+    events.abort();
+    resize.disconnect();
+    map.off("moveend resize", alignPopup);
+    popup.options.autoPan = autoPan;
+    box.style.translate = "";
+    box.classList.remove("is-dragging");
+  });
+});
+
 // Xử lý chuyển đổi Guest/Admin
 const roleToggle = document.getElementById("roleToggle");
 const guestControls = document.getElementById("guestControls");
@@ -288,7 +414,7 @@ async function updateMarkerPopupWithGeocoding(marker, lat, lon, title) {
       nameToDisplay = cData.fullName;
     }
 
-    let html = `<b>${title}</b><br><div>Tên: ${nameToDisplay}</div>`;
+    let html = `${popupTitle(title)}<div>Tên: ${nameToDisplay}</div>`;
     if (cData.initialNameFetched && !cData.detailFetched && !cData.isFetchingDetail && !cData.initialName.startsWith("(Lỗi")) {
       html += `<div><a href="#" class="expand-details-link" style="color: var(--primary); text-decoration: underline;">Xem chi tiết</a></div>`;
     } else if (cData.isFetchingDetail) {
@@ -297,31 +423,19 @@ async function updateMarkerPopupWithGeocoding(marker, lat, lon, title) {
     return html;
   };
 
-  // Gắn listener sau khi popup được render (DOM ready)
-  const attachClickListenerToDetailLink = () => {
-    setTimeout(() => {
-      const popupElement = marker.getPopup()?.getElement();
-      if (!popupElement) return;
-
-      const detailLink = popupElement.querySelector('.expand-details-link');
-      if (detailLink && !detailLink.getAttribute('data-click-listener')) {
-        detailLink.setAttribute('data-click-listener', 'true');
-        detailLink.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          fetchFullNameAndRefreshPopup();
-        });
-      }
-    }, 50);
-  };
+  // Nội dung thay đổi khi tải địa chỉ, nhưng Leaflet giữ nguyên khung popup.
+  marker.getPopup().getElement().addEventListener("click", (event) => {
+    if (!event.target.closest(".expand-details-link")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    fetchFullNameAndRefreshPopup();
+  });
 
   const fetchFullNameAndRefreshPopup = async () => {
     if (cData.detailFetched || cData.isFetchingDetail) return;
     cData.isFetchingDetail = true;
 
     marker.setPopupContent(generatePopupHtml());
-    marker.openPopup();
-    attachClickListenerToDetailLink();
 
     try {
       const response = await fetch(
@@ -342,8 +456,6 @@ async function updateMarkerPopupWithGeocoding(marker, lat, lon, title) {
       cData.isFetchingDetail = false;
       cData.detailFetched = true;
       marker.setPopupContent(generatePopupHtml());
-      marker.openPopup();
-      attachClickListenerToDetailLink();
     }
   };
 
@@ -351,8 +463,6 @@ async function updateMarkerPopupWithGeocoding(marker, lat, lon, title) {
   if (!cData.initialNameFetched && !cData.isFetchingInitial) {
     cData.isFetchingInitial = true;
     marker.setPopupContent(generatePopupHtml());
-    marker.openPopup();
-    attachClickListenerToDetailLink();
 
     try {
       const response = await fetch(
@@ -388,13 +498,9 @@ async function updateMarkerPopupWithGeocoding(marker, lat, lon, title) {
       cData.isFetchingInitial = false;
       cData.initialNameFetched = true;
       marker.setPopupContent(generatePopupHtml());
-      marker.openPopup();
-      attachClickListenerToDetailLink();
     }
   } else {
     marker.setPopupContent(generatePopupHtml());
-    marker.openPopup();
-    attachClickListenerToDetailLink();
   }
 }
 
@@ -426,7 +532,7 @@ function processMapSelection(lat, lng) {
     startPointMarker = L.circleMarker([closestNode.lat, closestNode.lon], {
       radius: 4, color: "green", fillColor: "green", fillOpacity: 0.7, pane: 'markerPane'
     }).addTo(map)
-      .bindPopup(`<b>Điểm bắt đầu</b>`, { className: 'point-popup start-point-popup compact-point-popup', autoClose: false, closeOnClick: false })
+      .bindPopup(popupTitle("Điểm bắt đầu"), { className: 'point-popup start-point-popup compact-point-popup', autoClose: false, closeOnClick: false })
       .openPopup();
     updateMarkerPopupWithGeocoding(startPointMarker, clickedLatLng.lat, clickedLatLng.lng, "Điểm bắt đầu");
   } else if (selectedPoints.length === 1) {
@@ -443,7 +549,7 @@ function processMapSelection(lat, lng) {
     endPointMarker = L.circleMarker([closestNode.lat, closestNode.lon], {
       radius: 4, color: "green", fillColor: "green", fillOpacity: 0.7, pane: 'markerPane'
     }).addTo(map)
-      .bindPopup(`<b>Điểm kết thúc</b>`, { className: 'point-popup end-point-popup compact-point-popup', autoClose: false, closeOnClick: false })
+      .bindPopup(popupTitle("Điểm kết thúc"), { className: 'point-popup end-point-popup compact-point-popup', autoClose: false, closeOnClick: false })
       .openPopup();
     updateMarkerPopupWithGeocoding(endPointMarker, clickedLatLng.lat, clickedLatLng.lng, "Điểm kết thúc");
   } else {
@@ -959,7 +1065,7 @@ algorithmSelect.addEventListener("change", function () {
   if (selectedPoints.length === 2) {
     const mapCenter = map.getCenter();
 
-    L.popup({
+    const notice = L.popup({
       className: 'info-leaflet-popup synced-leaflet-popup compact-point-popup',
       autoClose: true,
       closeOnClick: true,
@@ -968,9 +1074,7 @@ algorithmSelect.addEventListener("change", function () {
       .setContent(`Đã chọn thuật toán: <b>${algorithm}</b>.<br>Đang làm mới đường đi... 🤖`)
       .openOn(map);
 
-    setTimeout(() => {
-      map.closePopup();
-    }, 2000); // Đóng sau 3 giây
+    setTimeout(() => notice.close(), 2000);
 
     getAlgorithm(); // Gọi hàm để làm mới đường đi
   }
@@ -1828,7 +1932,7 @@ function drawPath(pathNodeIds, costWithFactors, realDistance, algorithmUsed) {
 
   // Chuẩn bị nội dung popup
   let popupContent = `<div class="path-info-popup-content">`;
-  popupContent += `<b><i class="fas fa-route" style="margin-right: 5px;"></i>Thông tin lộ trình (${algorithmUsed})</b>`;
+  popupContent += popupTitle(`<i class="fas fa-route"></i> Thông tin lộ trình (${algorithmUsed})`);
 
   if (costWithFactors !== undefined && costWithFactors !== null && costWithFactors !== Infinity) {
     let formattedCost = "";
@@ -1847,9 +1951,9 @@ function drawPath(pathNodeIds, costWithFactors, realDistance, algorithmUsed) {
     } else {
       formattedCost = `Không xác định`;
     }
-    popupContent += `<br><i class="fas fa-stopwatch" style="margin-right: 5px;"></i>Thời gian ước tính: ${formattedCost}`;
+    popupContent += `<i class="fas fa-stopwatch" style="margin-right: 5px;"></i>Thời gian ước tính: ${formattedCost}`;
   } else {
-    popupContent += `<br><i class="fas fa-stopwatch" style="margin-right: 5px;"></i>Thời gian ước tính: Không có`;
+    popupContent += `<i class="fas fa-stopwatch" style="margin-right: 5px;"></i>Thời gian ước tính: Không có`;
   }
 
   if (realDistance !== undefined && realDistance !== null && realDistance !== Infinity) {
@@ -1887,83 +1991,28 @@ function drawPath(pathNodeIds, costWithFactors, realDistance, algorithmUsed) {
       currentIndex++;
       setTimeout(animatePathDrawing, animationSpeed);
     } else if (guestPathPolyline && map.hasLayer(guestPathPolyline)) {
-      guestPathPolyline.bindPopup(popupContent, {
+      const route = guestPathPolyline;
+      route.bindPopup(popupContent, {
         className: 'synced-leaflet-popup path-info-leaflet-popup',
         closeOnClick: false,
-        autoClose: false
+        autoClose: false,
+        autoPan: false
       });
-      algorithmSelect.disabled = false; // Khóa
+      algorithmSelect.disabled = false;
       togglePaths.disabled = false;
       roleToggle.disabled = false;
       guestResetButton.disabled = false;
       setTimeout(() => {
-        if (guestPathPolyline && map.hasLayer(guestPathPolyline) && latlngs.length > 0) {
-          // Xác định điểm giữa của đường đi
-          const latLngObjects = latlngs.map(p => L.latLng(p));
-
-          const middleLatLng = getLatLngAtHalfDistance(latLngObjects);
-
-          console.log(middleLatLng);
-
-          guestPathPolyline.getPopup().setLatLng(middleLatLng).openOn(map);
-
-          map.fitBounds(guestPathPolyline.getBounds().pad(0.3));
+        if (map.hasLayer(route)) {
+          map.fitBounds(route.getBounds().pad(0.3));
+          route.openPopup();
         }
       }, 500);
     }
   }
 
-  if (latlngs.length >= 1 && guestPathPolyline) {
-    animatePathDrawing();
-  } else if (latlngs.length === 1 && guestPathPolyline) {
-    guestPathPolyline.bindPopup(popupContent, {
-      closeOnClick: false,
-      autoClose: false
-    });
-    algorithmSelect.disabled = false;
-    togglePaths.disabled = false;
-    roleToggle.disabled = false;
-    guestResetButton.disabled = false;
-    setTimeout(() => {
-      if (guestPathPolyline && map.hasLayer(guestPathPolyline)) {
-        guestPathPolyline.openPopup(L.latLng(latlngs[0]));
-        map.setView(L.latLng(latlngs[0]), 17); // Zoom vào điểm đó
-      }
-    }, 500);
-  }
+  animatePathDrawing();
 }
-
-function getLatLngAtHalfDistance(latlngs) {
-  if (!Array.isArray(latlngs) || latlngs.length < 2) return null;
-
-  // Đảm bảo định dạng
-  latlngs = latlngs.map(p => (p instanceof L.LatLng ? p : L.latLng(p)));
-
-  let totalDistance = 0;
-  const distances = [];
-
-  for (let i = 0; i < latlngs.length - 1; i++) {
-    const dist = latlngs[i].distanceTo(latlngs[i + 1]);
-    distances.push(dist);
-    totalDistance += dist;
-  }
-
-  const halfDistance = totalDistance / 2;
-  let accumulated = 0;
-
-  for (let i = 0; i < distances.length; i++) {
-    if (accumulated + distances[i] >= halfDistance) {
-      const ratio = (halfDistance - accumulated) / distances[i];
-      const lat = latlngs[i].lat + ratio * (latlngs[i + 1].lat - latlngs[i].lat);
-      const lng = latlngs[i].lng + ratio * (latlngs[i + 1].lng - latlngs[i].lng);
-      return L.latLng(lat, lng);
-    }
-    accumulated += distances[i];
-  }
-
-  return latlngs[Math.floor(latlngs.length / 2)];
-}
-
 
 function distanceToLine(point, lineStart, lineEnd) {
   const x = point[0];
