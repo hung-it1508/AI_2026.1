@@ -43,6 +43,13 @@ GEOCODING_HEADERS = {
 }
 TRUC_BACH_VIEWBOX = "105.835,21.052,105.852,21.039"
 TRUC_BACH_BBOX = "105.835,21.039,105.852,21.052"
+PLACE_PREFIXES = (
+    "phố ", "pho ", "đường ", "duong ", "ngõ ", "ngo ", "ngách ", "ngach ",
+    "hồ ", "ho ", "chợ ", "cho ", "cầu ", "cau ", "đền ", "den ", "chùa ", "chua ",
+    "trường ", "truong ", "bệnh viện ", "benh vien ", "nhà ", "nha ", "số ", "so ",
+    "quán ", "quan ", "khách sạn ", "khach san ", "công viên ", "cong vien ",
+)
+MINOR_HIGHWAY_TYPES = {"steps", "footway", "path", "pedestrian", "cycleway", "corridor"}
 
 
 def _normalize_photon_feature(feature: dict) -> Optional[dict]:
@@ -103,15 +110,74 @@ def _normalize_photon_feature(feature: dict) -> Optional[dict]:
     }
 
 
-@lru_cache(maxsize=256)
-def _search_places_cached(query_normalized: str, limit: int) -> Tuple[dict, ...]:
-    """Tìm địa điểm qua Nominatim (ưu tiên) và fallback sang Photon, có cache."""
-    nominatim_ok = False
+def _should_try_street_prefix(query_normalized: str) -> bool:
+    """Kiểm tra xem có nên tìm thêm biến thể 'phố <tên>' hay không."""
+    if not query_normalized or query_normalized[0].isdigit():
+        return False
+    if query_normalized.startswith(PLACE_PREFIXES):
+        return False
+    return len(query_normalized.split()) <= 5
+
+
+def _has_main_prefixed_street(items: List[dict], query_normalized: str) -> bool:
+    """Kiểm tra danh sách kết quả đã có tuyến phố/đường chính mang tiền tố phù hợp chưa."""
+    prefixes = (
+        f"phố {query_normalized}",
+        f"đường {query_normalized}",
+        f"pho {query_normalized}",
+        f"duong {query_normalized}",
+    )
+    for item in items:
+        if item.get("class") not in (None, "highway") or item.get("type") in MINOR_HIGHWAY_TYPES:
+            continue
+        road = str((item.get("address") or {}).get("road") or "").strip().lower()
+        first_part = str(item.get("display_name") or "").split(",")[0].strip().lower()
+        if road.startswith(prefixes) or first_part.startswith(prefixes):
+            return True
+    return False
+
+
+def _merge_and_dedupe_places(primary_first: List[dict], secondary: List[dict], limit: int) -> List[dict]:
+    """Gộp kết quả tìm kiếm, loại trùng lặp và đẩy đường phụ (steps/footway...) xuống sau."""
+    merged: List[dict] = []
+    seen_osm = set()
+    seen_coords = set()
+
+    for item in (*primary_first, *secondary):
+        osm_id = item.get("osm_id")
+        osm_key = (item.get("osm_type"), str(osm_id)) if osm_id is not None else None
+        if osm_key is not None and osm_key in seen_osm:
+            continue
+
+        coord_key = None
+        try:
+            coord_key = (round(float(item["lat"]), 5), round(float(item["lon"]), 5))
+        except (KeyError, TypeError, ValueError):
+            coord_key = None
+        if coord_key is not None and coord_key in seen_coords:
+            continue
+
+        if osm_key is not None:
+            seen_osm.add(osm_key)
+        if coord_key is not None:
+            seen_coords.add(coord_key)
+        merged.append(item)
+
+    merged.sort(
+        key=lambda item: 1
+        if (item.get("class") == "highway" and item.get("type") in MINOR_HIGHWAY_TYPES)
+        else 0
+    )
+    return merged[:limit]
+
+
+def _nominatim_search(query_str: str, limit: int) -> Optional[List[dict]]:
+    """Gọi Nominatim search trong phạm vi Trúc Bạch."""
     try:
         resp = requests.get(
             "https://nominatim.openstreetmap.org/search",
             params={
-                "q": query_normalized,
+                "q": query_str,
                 "format": "json",
                 "addressdetails": 1,
                 "limit": limit,
@@ -126,17 +192,19 @@ def _search_places_cached(query_normalized: str, limit: int) -> Tuple[dict, ...]
         if resp.status_code == 200:
             data = resp.json()
             if isinstance(data, list):
-                if len(data) > 0:
-                    return tuple(data)
-                nominatim_ok = True
+                return data
     except (requests.RequestException, ValueError):
         pass
+    return None
 
+
+def _photon_search(query_str: str, limit: int) -> Optional[List[dict]]:
+    """Gọi Photon search trong phạm vi Trúc Bạch và chuẩn hóa sang định dạng Nominatim."""
     try:
         resp = requests.get(
             "https://photon.komoot.io/api/",
             params={
-                "q": query_normalized,
+                "q": query_str,
                 "bbox": TRUC_BACH_BBOX,
                 "limit": limit,
             },
@@ -145,12 +213,43 @@ def _search_places_cached(query_normalized: str, limit: int) -> Tuple[dict, ...]
         )
         if resp.status_code == 200:
             features = resp.json().get("features", [])
-            normalized = [
+            return [
                 item for item in (_normalize_photon_feature(f) for f in features) if item is not None
             ]
-            return tuple(normalized)
     except (requests.RequestException, ValueError):
         pass
+    return None
+
+
+@lru_cache(maxsize=256)
+def _search_places_cached(query_normalized: str, limit: int) -> Tuple[dict, ...]:
+    """Tìm địa điểm qua Nominatim (ưu tiên) và fallback sang Photon, có cache."""
+    nom_base = _nominatim_search(query_normalized, limit)
+    nominatim_ok = nom_base is not None
+
+    if nom_base is not None:
+        nom_street: List[dict] = []
+        if _should_try_street_prefix(query_normalized) and not _has_main_prefixed_street(
+            nom_base, query_normalized
+        ):
+            street_res = _nominatim_search(f"phố {query_normalized}", limit)
+            if street_res:
+                nom_street = street_res
+        merged = _merge_and_dedupe_places(nom_street, nom_base, limit)
+        if merged:
+            return tuple(merged)
+
+    pho_base = _photon_search(query_normalized, limit)
+    if pho_base is not None:
+        pho_street: List[dict] = []
+        if _should_try_street_prefix(query_normalized) and not _has_main_prefixed_street(
+            pho_base, query_normalized
+        ):
+            street_res = _photon_search(f"phố {query_normalized}", limit)
+            if street_res:
+                pho_street = street_res
+        merged = _merge_and_dedupe_places(pho_street, pho_base, limit)
+        return tuple(merged)
 
     if nominatim_ok:
         return ()
