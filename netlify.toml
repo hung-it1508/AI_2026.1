@@ -1,0 +1,8 @@
+[build]
+  command = "node scripts/build-netlify.mjs"
+  publish = "netlify-dist"
+
+[[redirects]]
+  from = "/find_path"
+  to = "https://ai-2026-1-3f1y.onrender.com/find_path"
+  status = 200
