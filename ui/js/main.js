@@ -992,6 +992,7 @@ function findAndDrawPath() {
   // Lấy các giá trị hệ số từ UI (nếu có)
   const currentTrafficLevel = document.getElementById("trafficLevel") ? parseInt(document.getElementById("trafficLevel").value) : 1;
   const currentFloodLevel = document.getElementById("floodLevel") ? parseInt(document.getElementById("floodLevel").value) : 1;
+  const maxDepthForIDDFS = 100000;
 
   console.log(`Tìm đường từ ${startNode} đến ${endNode} bằng ${selectedAlgorithm}`);
 
@@ -1014,7 +1015,8 @@ function findAndDrawPath() {
       traffic_level: currentTrafficLevel,
       flood_edges: typeof floodEdges !== 'undefined' ? floodEdges : [],
       flood_level: currentFloodLevel,
-      one_way_edges: typeof oneWayEdges !== 'undefined' ? oneWayEdges : []
+      one_way_edges: typeof oneWayEdges !== 'undefined' ? oneWayEdges : [],
+      max_depth_iddfs: maxDepthForIDDFS
     }),
   })
     .then((res) => {

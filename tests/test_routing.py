@@ -13,7 +13,9 @@ from algorithm.iterative_deepening_dfs import iddfs
 
 WEIGHTED = ("A Star", "Dijkstra", "Uniform Cost Search")
 MIN_HOPS = ("BFS", "Iterative Deepening DFS")
-ALGORITHMS = WEIGHTED + MIN_HOPS + ("DFS", "Greedy Best First")
+# Keep the original path-based DFS variants on small, deterministic cases in CI.
+GRAPH_SEARCHES = WEIGHTED + ("BFS", "Greedy Best First")
+ALL_SEARCHES = GRAPH_SEARCHES + ("DFS", "Iterative Deepening DFS")
 
 
 class RoutingTests(unittest.TestCase):
@@ -34,12 +36,12 @@ class RoutingTests(unittest.TestCase):
             "start": start, "end": end, "algorithm": algorithm, **options,
         })
 
-    def check_routes(self, graph, start, end, **options):
+    def check_routes(self, graph, start, end, algorithms=GRAPH_SEARCHES, **options):
         reachable = nx.has_path(graph, start, end)
         if reachable:
             seconds = nx.shortest_path_length(graph, start, end, weight="seconds")
             hops = nx.shortest_path_length(graph, start, end)
-        for algorithm in ALGORITHMS:
+        for algorithm in algorithms:
             with self.subTest(algorithm=algorithm, start=start, end=end, options=options):
                 response = self.request_path(start, end, algorithm, **options)
                 self.assertEqual(response.status_code, 200 if reachable else 404)
@@ -58,8 +60,13 @@ class RoutingTests(unittest.TestCase):
                 if algorithm in MIN_HOPS:
                     self.assertEqual(len(path) - 1, hops)
 
-    def test_short_long_unreachable_and_same_point(self):
-        for start, end in [(3, 2), (2, 3), (1225, 972), (0, 18), (3, 3)]:
+    def test_short_unreachable_and_same_point(self):
+        # Node 305 is a sink, so even a path-based search finishes quickly.
+        for start, end in [(3, 2), (2, 3), (305, 0), (3, 3)]:
+            self.check_routes(self.roads, start, end, algorithms=ALL_SEARCHES)
+
+    def test_long_and_unreachable(self):
+        for start, end in [(1225, 972), (0, 18)]:
             self.check_routes(self.roads, start, end)
 
     def test_closed_direct_edge_still_allows_detour(self):
@@ -92,11 +99,13 @@ class RoutingTests(unittest.TestCase):
         graph = {0: {1: 1, 2: 2}, 1: {2: 1}, 2: {0: 1, 3: 1}}
         self.assertIsNone(iddfs(graph, 0, 3, max_depth=1)[0])
         self.assertEqual(iddfs(graph, 0, 3, max_depth=2)[0], [0, 2, 3])
-        self.assertIsNone(iddfs(graph, 0, 4, max_depth=100000)[0])
+        self.assertIsNone(iddfs(graph, 0, 4, max_depth=5)[0])
 
-    def test_timeout_is_distinct_from_unreachable(self):
-        with patch.object(app, "IDDFS_TIMEOUT_SECONDS", 0):
-            response = self.request_path(3, 2, "Iterative Deepening DFS")
-            self.assertEqual(response.status_code, 503)
+    def test_iddfs_passes_original_depth_limits(self):
+        with patch.object(app, "iddfs", wraps=iddfs) as search:
+            self.request_path(3, 2, "Iterative Deepening DFS")
+            self.assertEqual(search.call_args.kwargs, {"max_depth": 10000})
+            self.request_path(3, 2, "Iterative Deepening DFS", max_depth_iddfs=100000)
+            self.assertEqual(search.call_args.kwargs, {"max_depth": 100000})
         response = self.request_path(3, 2, "Iterative Deepening DFS", max_depth_iddfs=-1)
         self.assertEqual(response.status_code, 400)

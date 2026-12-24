@@ -1,47 +1,64 @@
-from time import monotonic
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple, Optional, Set
 
+def _calculate_path_cost(adj_list: Dict[int, Dict[int, float]], path: List[int]) -> Optional[float]:
+    if not path or len(path) < 2:
+        return 0.0 
 
-def iddfs(adj_list: Dict[int, Dict[int, float]], source: int, destination: int,
-          max_depth: Optional[int] = None, *, timeout_seconds: Optional[float] = None
+    total_cost = 0.0
+    for i in range(len(path) - 1):
+        u, v = path[i], path[i+1]
+        if u in adj_list and v in adj_list.get(u, {}): 
+            edge_weight = adj_list[u].get(v) 
+            if edge_weight is None: 
+                return float('inf') 
+            total_cost += edge_weight
+        else:
+            return float('inf') 
+    return total_cost
+
+def _dls_iterative(adj_list: Dict[int, Dict[int, float]], 
+                   source: int, 
+                   destination: int, 
+                   depth_limit: int,
+                   explored_nodes_accumulator: List[int], 
+                   visited_overall_for_explored_order: Set[int]
+                   ) -> Optional[List[int]]:
+    stack: List[Tuple[int, List[int], int]] = [(source, [source], 0)]
+
+    while stack:
+        current_vertex, path_to_current, current_depth = stack.pop()
+
+        if current_vertex not in visited_overall_for_explored_order:
+            explored_nodes_accumulator.append(current_vertex)
+            visited_overall_for_explored_order.add(current_vertex)
+
+        if current_vertex == destination:
+            return path_to_current 
+
+        if current_depth < depth_limit:
+            if current_vertex not in adj_list:
+                continue 
+
+            for neighbor in reversed(list(adj_list[current_vertex].keys())):
+                if neighbor not in path_to_current:
+                    new_path = list(path_to_current)
+                    new_path.append(neighbor)
+                    stack.append((neighbor, new_path, current_depth + 1))
+    return None 
+
+def iddfs(adj_list: Dict[int, Dict[int, float]], 
+          source: int, 
+          destination: int, 
+          max_depth: int = 20
           ) -> Tuple[Optional[List[int]], List[int], Optional[float]]:
-    """Find a minimum-hop path with successively deeper DFS passes."""
-    # Every vertex except a possible terminal sink must be an adjacency key.
-    bound = len(adj_list) - int(destination in adj_list)
-    if max_depth is not None:
-        bound = min(bound, max_depth)
+    explored_nodes_overall: List[int] = []
+    visited_overall_for_explored_order: Set[int] = set() 
 
-    deadline = None if timeout_seconds is None else monotonic() + timeout_seconds
-    explored = {}
-    for limit in range(bound + 1):
-        previous_count = len(explored)
-        best_depth = {}
-        path = []
-        stack = [(source, 0)]
-        while stack:
-            if deadline is not None and monotonic() >= deadline:
-                raise TimeoutError("IDDFS exceeded the search time limit")
-            node, depth = stack.pop()
-            # A shallower arrival leaves more steps to reach the goal.
-            if best_depth.get(node, limit + 1) <= depth:
-                continue
-            best_depth[node] = depth
-            explored[node] = depth
-            del path[depth:]
-            path.append(node)
-            if node == destination:
-                cost = sum(adj_list[u][v] for u, v in zip(path, path[1:]))
-                return path, list(explored), cost
-
-            if depth < limit:
-                for neighbor in reversed(adj_list.get(node, {})):
-                    # Earlier passes already proved some routes unnecessarily deep.
-                    # Equal depths must be revisited when the limit increases.
-                    if depth + 1 <= explored.get(neighbor, limit):
-                        stack.append((neighbor, depth + 1))
-
-        # No vertex at this minimum depth means no deeper frontier exists.
-        if len(explored) == previous_count:
-            break
-
-    return None, list(explored), None
+    for depth in range(max_depth + 1):
+        path_found = _dls_iterative(adj_list, source, destination, depth, explored_nodes_overall, visited_overall_for_explored_order)
+        
+        if path_found:
+            cost_on_adj_list = _calculate_path_cost(adj_list, path_found)
+            return path_found, explored_nodes_overall, cost_on_adj_list
+            
+    return None, explored_nodes_overall, None

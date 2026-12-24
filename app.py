@@ -37,7 +37,6 @@ adj_dict_original: Dict[int, Dict[int, float]] = {}
 edges_file_original: str = 'data/fileCsv/adj_list_with_weights.csv'
 
 DEFAULT_SPEED_MPS: float = 4.17
-IDDFS_TIMEOUT_SECONDS = 5.0
 
 GEOCODING_HEADERS = {
     "User-Agent": "PathFinder-TrucBach/1.0 (https://ai-2026-1-3f1y.onrender.com/)",
@@ -412,7 +411,7 @@ def find_path():
     flood_level = int(data.get('flood_level', 1))
     one_way_edges = data.get('one_way_edges', [])
     try:
-        max_depth_iddfs = int(data.get('max_depth_iddfs', len(adj_dict_original) - 1))
+        max_depth_iddfs = int(data.get('max_depth_iddfs', 10000))
         num_iterations_astar = int(data.get('iterations', 10000))
         if max_depth_iddfs < 0 or num_iterations_astar < 1:
             raise ValueError
@@ -510,8 +509,7 @@ def find_path():
     try:
         if algorithm_name == 'Iterative Deepening DFS':
             path_nodes, explored_node_ids, cost_with_factors = path_finding_function(
-                adj_list_filtered, start_node, end_node, max_depth=max_depth_iddfs,
-                timeout_seconds=IDDFS_TIMEOUT_SECONDS,
+                adj_list_filtered, start_node, end_node, max_depth=max_depth_iddfs
             )
         elif algorithm_name == 'A Star':
             path_nodes, explored_node_ids, cost_with_factors = path_finding_function(
@@ -520,8 +518,6 @@ def find_path():
             )
         else:
             path_nodes, explored_node_ids, cost_with_factors = path_finding_function(adj_list_filtered, start_node, end_node)
-    except TimeoutError:
-        return jsonify({"error": "IDDFS vượt thời gian tìm kiếm. Hãy thử BFS hoặc A*."}), 503
     except Exception as e_algo:
         print(f"Lỗi khi chạy thuật toán {algorithm_name} cho ({start_node} -> {end_node}): {e_algo}")
         import traceback
