@@ -963,13 +963,15 @@ function displayPathfindingError(errorMessage) {
     popupLocation = map.getCenter();
   }
 
-  L.popup({
+  const message = document.createElement('b');
+  message.textContent = errorMessage || 'Không tìm thấy đường đi';
+  const errorPopup = L.popup({
     className: 'error-leaflet-popup synced-leaflet-popup compact-point-popup',
     autoClose: true,
     closeOnClick: true
   })
     .setLatLng(popupLocation)
-    .setContent(`<b>Không tìm thấy đường đi</b>`)
+    .setContent(message)
     .openOn(map);
   setTimeout(() => {
     errorPopup.remove();
@@ -990,9 +992,6 @@ function findAndDrawPath() {
   // Lấy các giá trị hệ số từ UI (nếu có)
   const currentTrafficLevel = document.getElementById("trafficLevel") ? parseInt(document.getElementById("trafficLevel").value) : 1;
   const currentFloodLevel = document.getElementById("floodLevel") ? parseInt(document.getElementById("floodLevel").value) : 1;
-  const maxDepthForIDDFS = 100000; // Giá trị mặc định hoặc lấy từ UI nếu có
-  const iterationsForAStar = 100000; // Giá trị mặc định hoặc lấy từ UI nếu có
-
 
   console.log(`Tìm đường từ ${startNode} đến ${endNode} bằng ${selectedAlgorithm}`);
 
@@ -1015,9 +1014,7 @@ function findAndDrawPath() {
       traffic_level: currentTrafficLevel,
       flood_edges: typeof floodEdges !== 'undefined' ? floodEdges : [],
       flood_level: currentFloodLevel,
-      one_way_edges: typeof oneWayEdges !== 'undefined' ? oneWayEdges : [],
-      max_depth_iddfs: maxDepthForIDDFS, // Gửi cho IDDFS
-      iterations: iterationsForAStar     // Gửi cho A*
+      one_way_edges: typeof oneWayEdges !== 'undefined' ? oneWayEdges : []
     }),
   })
     .then((res) => {

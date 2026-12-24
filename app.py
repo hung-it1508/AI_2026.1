@@ -4,7 +4,8 @@ from functools import lru_cache
 import requests
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
-from copy import deepcopy
+from pathlib import Path
+from getdata.datalatlon import distance_m
 from typing import Dict, List, Optional, Tuple, Set 
 import ast # Sử dụng ast.literal_eval thay cho eval
 
@@ -35,7 +36,8 @@ def serve_boundary():
 adj_dict_original: Dict[int, Dict[int, float]] = {}
 edges_file_original: str = 'data/fileCsv/adj_list_with_weights.csv'
 
-DEFAULT_SPEED_MPS: float = 4.17  
+DEFAULT_SPEED_MPS: float = 4.17
+IDDFS_TIMEOUT_SECONDS = 5.0
 
 GEOCODING_HEADERS = {
     "User-Agent": "PathFinder-TrucBach/1.0 (https://ai-2026-1-3f1y.onrender.com/)",
@@ -364,6 +366,25 @@ except FileNotFoundError:
 except Exception as e_file:
     print(f"LỖI không mong muốn khi đọc file {edges_file_original}: {e_file}")
 
+def load_road_geometry():
+    with (Path(app.root_path) / "data/fileCsv/nodes_latlon.csv").open(encoding="utf-8") as f:
+        coords = {int(r["node_id"]): (float(r["lat"]), float(r["lon"]))
+                  for r in csv.DictReader(f)}
+    # CSV lengths are rounded to six decimals. Account for the largest
+    # rounding ratio so that straight-line time never exceeds an edge cost.
+    speed = max((distance_m(coords[u], coords[v]) / (length / DEFAULT_SPEED_MPS)
+                 for u, edges in adj_dict_original.items() for v, length in edges.items()),
+                default=DEFAULT_SPEED_MPS)
+    return coords, max(speed, DEFAULT_SPEED_MPS)
+
+
+ROAD_COORDS, MAX_SPEED_MPS = load_road_geometry()
+
+
+def travel_time_lower_bound(node: int, goal: int) -> float:
+    return distance_m(ROAD_COORDS[node], ROAD_COORDS[goal]) / MAX_SPEED_MPS
+
+
 def calculate_path_cost_on_graph(graph: Dict[int, Dict[int, float]], path: List[int]) -> Optional[float]:
     if not path or len(path) < 2: return 0.0
     total_cost = 0.0
@@ -390,8 +411,13 @@ def find_path():
     flood_edges = data.get('flood_edges', [])
     flood_level = int(data.get('flood_level', 1))
     one_way_edges = data.get('one_way_edges', [])
-    max_depth_iddfs = int(data.get('max_depth_iddfs', 10000)) 
-    num_iterations_astar = int(data.get('iterations', 10000))
+    try:
+        max_depth_iddfs = int(data.get('max_depth_iddfs', len(adj_dict_original) - 1))
+        num_iterations_astar = int(data.get('iterations', 10000))
+        if max_depth_iddfs < 0 or num_iterations_astar < 1:
+            raise ValueError
+    except (ValueError, TypeError, OverflowError):
+        return jsonify({"error": "Giới hạn tìm kiếm không hợp lệ."}), 400
 
     if start_node_id is None or end_node_id is None:
         return jsonify({"error": "Thiếu node 'start' hoặc 'end'."}), 400
@@ -431,15 +457,6 @@ def find_path():
             if v in adj_list_filtered and u in adj_list_filtered.get(v, {}):
                 del adj_list_filtered[v][u]
     
-    is_direct_blocked = False
-    for edge in blocked_edges: 
-        if (edge[0] == start_node and edge[1] == end_node) or \
-            (edge[1] == start_node and edge[0] == end_node):
-            is_direct_blocked = True
-            break
-    if is_direct_blocked:
-        return jsonify({"error": "Không thể tìm đường: Tuyến đường trực tiếp giữa điểm đầu và điểm cuối đã bị cấm."}), 400
-
     k = 1.0
     if traffic_level == 1: k = 1.75
     elif traffic_level == 2: k = 2.25
@@ -492,11 +509,19 @@ def find_path():
 
     try:
         if algorithm_name == 'Iterative Deepening DFS':
-            path_nodes, explored_node_ids, cost_with_factors = path_finding_function(adj_list_filtered, start_node, end_node, max_depth=max_depth_iddfs)
-        elif algorithm_name == 'A Star': 
-            path_nodes, explored_node_ids, cost_with_factors = path_finding_function(adj_list_filtered, start_node, end_node, num_iterations=num_iterations_astar)
+            path_nodes, explored_node_ids, cost_with_factors = path_finding_function(
+                adj_list_filtered, start_node, end_node, max_depth=max_depth_iddfs,
+                timeout_seconds=IDDFS_TIMEOUT_SECONDS,
+            )
+        elif algorithm_name == 'A Star':
+            path_nodes, explored_node_ids, cost_with_factors = path_finding_function(
+                adj_list_filtered, start_node, end_node, num_iterations=num_iterations_astar,
+                heuristic=lambda node: travel_time_lower_bound(node, end_node),
+            )
         else:
             path_nodes, explored_node_ids, cost_with_factors = path_finding_function(adj_list_filtered, start_node, end_node)
+    except TimeoutError:
+        return jsonify({"error": "IDDFS vượt thời gian tìm kiếm. Hãy thử BFS hoặc A*."}), 503
     except Exception as e_algo:
         print(f"Lỗi khi chạy thuật toán {algorithm_name} cho ({start_node} -> {end_node}): {e_algo}")
         import traceback
@@ -506,7 +531,7 @@ def find_path():
     if not path_nodes:
         return jsonify({
             "error": f"Không tìm thấy đường đi từ {start_node} đến {end_node} bằng thuật toán {algorithm_name}.",
-            "explored_nodes": list(set(explored_node_ids)) if explored_node_ids else [] 
+            "explored_nodes": list(dict.fromkeys(explored_node_ids))
             }), 404
 
     real_distance = calculate_path_cost_on_graph(adj_dict_original, path_nodes) 
@@ -518,7 +543,7 @@ def find_path():
 
     return jsonify({
         "path": path_nodes,
-        "explored_nodes": list(set(explored_node_ids)) if explored_node_ids else [], 
+        "explored_nodes": list(dict.fromkeys(explored_node_ids)),
         "message": "Đường đi đã được tìm thấy.",
         "cost_with_factors": cost_with_factors, 
         "real_distance": real_distance  
