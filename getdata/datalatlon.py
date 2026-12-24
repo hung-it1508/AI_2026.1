@@ -1,45 +1,52 @@
-import csv
-from pyproj import Proj, transform
+"""Geometry for the Trúc Bạch graph. Points use (lat, lon) except in GeoJSON."""
 
-def convert_nodes_csv_to_latlon(input_csv, output_csv,
-                                 viz_scale=1164.4480383638293,
-                                 x_min=587022.7688767575,
-                                 y_min=2326815.145163071,
-                                 utm_zone=48):
-    """
-    Đọc file nodes.csv (tọa độ đã scale), chuyển về lat/lon và ghi ra file mới.
-    """
-    # Hệ tọa độ UTM & WGS84
-    utm_proj = Proj(proj='utm', zone=utm_zone, datum='WGS84')
-    wgs84_proj = Proj(proj="latlong", datum="WGS84")
+from math import asin, cos, radians, sin, sqrt
 
-    def utm_to_wgs84(utm_x, utm_y):
-        lon, lat = transform(utm_proj, wgs84_proj, utm_x, utm_y)
-        return lon, lat
+EARTH_RADIUS_M = 6_371_009
 
-    with open(input_csv, "r") as infile, open(output_csv, "w", newline="") as outfile:
-        reader = csv.DictReader(infile)
-        fieldnames = ['node_id', 'lat', 'lon', 'added']
-        writer = csv.DictWriter(outfile, fieldnames=fieldnames)
-        writer.writeheader()
 
-        for row in reader:
-            scaled_x = float(row["x"])
-            scaled_y = float(row["y"])
-            added = row.get("added", 0)
-            node_id = row["node_id"]
+def distance_m(start, end):
+    """Great-circle distance between two OSM points, in metres."""
+    lat1, lon1 = map(radians, start)
+    lat2, lon2 = map(radians, end)
+    a = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
+    return 2 * EARTH_RADIUS_M * asin(sqrt(min(1, a)))
 
-            # Scale ngược về UTM
-            utm_x = scaled_x * viz_scale + x_min
-            utm_y = scaled_y * viz_scale + y_min
 
-            # UTM → LatLon
-            lon, lat = utm_to_wgs84(utm_x, utm_y)
+def in_boundary(point, ring):
+    """Ray casting for the closed outer ring, including points on its boundary."""
+    lat, lon = point
+    inside = False
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+        if min(x1, x2) <= lon <= max(x1, x2) and min(y1, y2) <= lat <= max(y1, y2):
+            cross = (lon - x1) * (y2 - y1) - (lat - y1) * (x2 - x1)
+            if abs(cross) < 1e-15:
+                return True
+        if (y1 > lat) != (y2 > lat):
+            if lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1):
+                inside = not inside
+    return inside
 
-            writer.writerow({
-                'node_id': node_id,
-                'lat': lat,
-                'lon': lon,
-                'added': added
-            })
-convert_nodes_csv_to_latlon("nodes.csv", "nodes_latlon.csv")
+
+def crosses_boundary(start, end, ring):
+    """A line between two points inside a concave polygon can still leave it."""
+    def side(a, b, c):
+        cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        return 0 if abs(cross) < 1e-15 else (1 if cross > 0 else -1)
+
+    a, b = start[::-1], end[::-1]  # GeoJSON order
+    for c, d in zip(ring, ring[1:]):
+        if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0:
+            return True
+    return False
+
+
+def normalized_xy(points):
+    """Local projection for the existing A* and Greedy inputs, scaled by map height."""
+    latitudes, longitudes = zip(*points)
+    south, north = min(latitudes), max(latitudes)
+    west = min(longitudes)
+    lon_scale = cos(radians((north + south) / 2))
+    scale = north - south or (max(longitudes) - west) * lon_scale or 1
+    for lat, lon in points:
+        yield round((lon - west) * lon_scale / scale, 12), round((lat - south) / scale, 12)
