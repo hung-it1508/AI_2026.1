@@ -1,6 +1,7 @@
 """Regression checks against an independent directed graph built from the CSV."""
 import csv
 import json
+from html.parser import HTMLParser
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,10 +12,11 @@ import app
 from algorithm.iterative_deepening_dfs import iddfs
 
 
-WEIGHTED = ("A Star", "Dijkstra", "Uniform Cost Search")
+WEIGHTED = ("A Star", "Dijkstra", "Uniform Cost Search", "Bidirectional Dijkstra 2025", "BAE*")
+BOUNDED = "WBAE* 2026"
 MIN_HOPS = ("BFS", "Iterative Deepening DFS")
 # Keep the original path-based DFS variants on small, deterministic cases in CI.
-GRAPH_SEARCHES = WEIGHTED + ("BFS", "Greedy Best First")
+GRAPH_SEARCHES = WEIGHTED + (BOUNDED, "BFS", "Greedy Best First")
 ALL_SEARCHES = GRAPH_SEARCHES + ("DFS", "Iterative Deepening DFS")
 
 
@@ -46,7 +48,9 @@ class RoutingTests(unittest.TestCase):
                 response = self.request_path(start, end, algorithm, **options)
                 self.assertEqual(response.status_code, 200 if reachable else 404)
                 data = response.get_json()
+                self.assertGreaterEqual(data["runtime_ms"], 0)
                 self.assertEqual(data["explored_nodes"][0], start)
+                self.assertEqual(len(data["explored_nodes"]), len(set(data["explored_nodes"])))
                 if not reachable:
                     self.assertNotIn("path", data)
                     continue
@@ -57,8 +61,32 @@ class RoutingTests(unittest.TestCase):
                 self.assertAlmostEqual(data["cost_with_factors"], nx.path_weight(graph, path, "seconds"))
                 if algorithm in WEIGHTED:
                     self.assertAlmostEqual(data["cost_with_factors"], seconds)
+                if algorithm == BOUNDED:
+                    self.assertEqual(data["weight"], 1.10)
+                    self.assertLessEqual(data["cost_with_factors"], seconds * 1.10 + 1e-8)
                 if algorithm in MIN_HOPS:
                     self.assertEqual(len(path) - 1, hops)
+
+    def test_algorithm_picker_matches_api(self):
+        names = []
+
+        class Picker(HTMLParser):
+            in_picker = False
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "select":
+                    self.in_picker = attrs.get("id") == "algorithmSelect"
+                if tag == "option" and self.in_picker:
+                    names.append(attrs.get("value"))
+
+            def handle_endtag(self, tag):
+                if tag == "select":
+                    self.in_picker = False
+
+        with self.client.get("/") as page:
+            Picker().feed(page.get_data(as_text=True))
+        self.assertCountEqual(names, ALL_SEARCHES)
 
     def test_short_unreachable_and_same_point(self):
         # Node 305 is a sink, so even a path-based search finishes quickly.
@@ -68,6 +96,13 @@ class RoutingTests(unittest.TestCase):
     def test_long_and_unreachable(self):
         for start, end in [(1225, 972), (0, 18)]:
             self.check_routes(self.roads, start, end)
+
+    def test_weighted_tradeoff(self):
+        # The WBAE* result on this pair differs from the optimal BAE* route.
+        self.check_routes(self.roads, 473, 1092)
+        optimal = self.request_path(473, 1092, "BAE*").get_json()
+        weighted = self.request_path(473, 1092, BOUNDED).get_json()
+        self.assertGreater(weighted["cost_with_factors"], optimal["cost_with_factors"])
 
     def test_closed_direct_edge_still_allows_detour(self):
         graph = self.roads.copy()

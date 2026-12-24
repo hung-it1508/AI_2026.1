@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class = "theme-sunset">
+<html lang="vi" class = "theme-sunset">
   <head>
     <meta charset="UTF-8" />
     <title>PathFinder</title>
@@ -53,9 +53,17 @@
             <option value="Greedy Best First">Greedy Best First Search</option>
             <option value="Iterative Deepening DFS">Iterative Deepening DFS</option>
             <option value="Uniform Cost Search">Uniform Cost Search</option>
+            <optgroup label="Tìm kiếm hai chiều">
+              <option value="Bidirectional Dijkstra 2025">Bidirectional Dijkstra 2025</option>
+              <option value="BAE*">BAE*</option>
+              <option value="WBAE* 2026">WBAE* 2026 (W = 1,10)</option>
+            </optgroup>
           </select>
           <button id="togglePaths" class="btn btn-primary">
             Bắt đầu tìm đường
+          </button>
+          <button type="button" id="compareRoutes" class="btn" aria-haspopup="dialog">
+            So sánh thuật toán
           </button>
           <button id="guestResetButton" class="btn btn-danger">Làm mới</button>
         </div>
@@ -127,6 +135,41 @@
       </div>
     </div>
 
+    <dialog id="comparison" aria-labelledby="comparisonTitle">
+      <header>
+        <div>
+          <h2 id="comparisonTitle">So sánh thuật toán</h2>
+          <p id="comparisonRoute"></p>
+        </div>
+        <button id="closeComparison" aria-label="Đóng bảng so sánh">×</button>
+      </header>
+      <div class="comparison-actions">
+        <label><input type="checkbox" id="includeDepth"> Thêm DFS và IDDFS (có thể rất lâu)</label>
+        <button id="runComparison">Chạy 8 thuật toán</button>
+      </div>
+      <p id="comparisonStatus" role="status"></p>
+      <div class="comparison-grid" tabindex="0" aria-label="Kết quả từng thuật toán">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Thuật toán</th>
+              <th scope="col">Quãng đường<br>(m)</th>
+              <th scope="col">Di chuyển<br>(giây)</th>
+              <th scope="col">So với<br>Dijkstra</th>
+              <th scope="col">Đỉnh<br>đã xét</th>
+              <th scope="col">Tính toán<br>(ms)</th>
+              <th scope="col">Bản đồ</th>
+            </tr>
+          </thead>
+          <tbody id="comparisonRows"></tbody>
+        </table>
+      </div>
+      <footer>
+        <p>Chênh lệch tính theo thời gian di chuyển. WBAE* dùng W = 1,10, cho phép cao hơn tối ưu tới 10%.</p>
+        <p>Mỗi dòng là một lần chạy trên máy chủ, tính cả bước dựng đồ thị ngược. Mỗi đỉnh chỉ đếm một lần.</p>
+      </footer>
+    </dialog>
+
     <div class="theme-toggle-btn">
       <i class="fa fa-cogs"></i>
     </div>
@@ -146,5 +189,6 @@
     <script src="data/fileJs/adj_list_with_weights.js"></script>
     <!-- Import JavaScript tùy chỉnh -->
     <script src="ui/js/main.js"></script>
+    <script src="ui/js/comparison.js"></script>
   </body>
 </html>

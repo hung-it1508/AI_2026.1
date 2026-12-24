@@ -5,12 +5,14 @@ import requests
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from pathlib import Path
+from time import perf_counter_ns
 from getdata.datalatlon import distance_m
 from typing import Dict, List, Optional, Tuple, Set 
 import ast # Sử dụng ast.literal_eval thay cho eval
 
 # Import các thuật toán của bạn
 from algorithm.a_star import astar
+from algorithm.bidirectional import bidirectional_dijkstra, bae_star, wbae_star, WBAE_WEIGHT
 from algorithm.dijkstra import dijkstra
 from algorithm.bfs import bfs
 from algorithm.dfs import dfs
@@ -496,6 +498,9 @@ def find_path():
         'Greedy Best First': greedy_best_first, 
         'Iterative Deepening DFS': iddfs,
         'Uniform Cost Search': uniform_cost_search,
+        'Bidirectional Dijkstra 2025': bidirectional_dijkstra,
+        'BAE*': bae_star,
+        'WBAE* 2026': wbae_star,
     }
 
     if algorithm_name not in algorithms:
@@ -506,8 +511,14 @@ def find_path():
     explored_node_ids: List[int] = []
     cost_with_factors: Optional[float] = None 
 
+    # Time only the search, including any reverse index constructed per query.
+    started = perf_counter_ns()
     try:
-        if algorithm_name == 'Iterative Deepening DFS':
+        if algorithm_name in ('BAE*', 'WBAE* 2026'):
+            path_nodes, explored_node_ids, cost_with_factors = path_finding_function(
+                adj_list_filtered, start_node, end_node, heuristic=travel_time_lower_bound,
+            )
+        elif algorithm_name == 'Iterative Deepening DFS':
             path_nodes, explored_node_ids, cost_with_factors = path_finding_function(
                 adj_list_filtered, start_node, end_node, max_depth=max_depth_iddfs
             )
@@ -524,11 +535,18 @@ def find_path():
         traceback.print_exc()
         return jsonify({"error": f"Lỗi trong quá trình tìm đường với {algorithm_name}. Chi tiết: {str(e_algo)}"}), 500
 
+    metrics = {
+        "runtime_ms": (perf_counter_ns() - started) / 1_000_000,
+        "explored_nodes": list(dict.fromkeys(explored_node_ids)),
+    }
+    if algorithm_name == 'WBAE* 2026':
+        metrics["weight"] = WBAE_WEIGHT
+
     if not path_nodes:
         return jsonify({
+            **metrics,
             "error": f"Không tìm thấy đường đi từ {start_node} đến {end_node} bằng thuật toán {algorithm_name}.",
-            "explored_nodes": list(dict.fromkeys(explored_node_ids))
-            }), 404
+        }), 404
 
     real_distance = calculate_path_cost_on_graph(adj_dict_original, path_nodes) 
     
@@ -539,7 +557,7 @@ def find_path():
 
     return jsonify({
         "path": path_nodes,
-        "explored_nodes": list(dict.fromkeys(explored_node_ids)),
+        **metrics,
         "message": "Đường đi đã được tìm thấy.",
         "cost_with_factors": cost_with_factors, 
         "real_distance": real_distance  

@@ -18,6 +18,12 @@ This project is a web-based smart pathfinding application built with Flask (Pyth
 
   - Iterative Deepening Search
 
+  - Bidirectional Dijkstra 2025
+
+  - BAE*
+
+  - WBAE* 2026 (W = 1.10, λ = 1)
+
 - Admin controls for creating blocked roads, simulating traffic, etc.
 
 - Extendable and modular code structure
@@ -45,6 +51,7 @@ Project_AI_20242/
 │
 ├── algorithm/                 
 │   ├── a_star.py
+│   ├── bidirectional.py
 │   ├── bfs.py
 │   ├── dfs.py
 │   ├── dijkstra.py
@@ -75,6 +82,7 @@ Project_AI_20242/
 │   ├── css/
 │       └── styles.css
 │   └── js/
+│       ├── comparison.js
 │       └── main.js
 │
 ├── app.py
@@ -97,6 +105,36 @@ Project_AI_20242/
 ```powershell
 .\run.ps1
 ```
+
+Alternatively, install the dependencies from `requirements.txt` and run `python app.py`.
+Open http://127.0.0.1:5000/ so the page and the routing API share the same Flask server.
+
+## Comparing routes
+
+Choose two points and click **So sánh thuật toán**. By default the comparison runs eight
+algorithms sequentially on one snapshot of the endpoints and road restrictions. Check
+**Thêm DFS và IDDFS** to include the two original path-based searches. These can take
+a very long time. **Dừng chờ** stops the browser from waiting and sending further queries.
+A running Flask request may continue. **Xem** shows a computed path without rerunning it.
+
+- **Travel time** is the sum of adjusted edge weights in seconds. The percentage
+  compares it with Dijkstra on the same graph. BFS and IDDFS minimize hops.
+- **Runtime** is one server measurement in milliseconds, including reverse graph
+  construction when applicable. It excludes filtering common to all methods,
+  network latency and rendering. Repeat measurements before drawing conclusions.
+- **Vertices** counts distinct IDs reported across both directions. Repeated visits
+  in DFS or IDDFS do not increase this count.
+
+All three bidirectional searches use incoming edges for the backward pass after
+applying one-way rules, closures and delays. Bidirectional Dijkstra alternates one
+edge at a time as in [Haeupler et al., SOSA 2025, Algorithm 2](https://arxiv.org/abs/2410.14638).
+BAE* and WBAE* use consistent straight-line travel-time bounds in both directions
+and the priorities and stopping rules in [Shperberg et al., AAAI 2026, sections 3–4](https://arxiv.org/abs/2511.10272).
+BAE* uses W = λ = 1 for exact search. WBAE* uses W = 1.10 and λ = 1, so the returned
+travel cost may exceed the optimum by up to 10%. This bound relies on consistency.
+If faster edges are added, recheck the speed bound used by the heuristic.
+
+Run `python -m unittest discover -s tests -v` from the project root.
 
 ## 🛠️ Add New Algorithms
 - To add a new search algorithm:

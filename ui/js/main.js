@@ -2,7 +2,6 @@
 let reset = false; // Biến reset, dùng để reset lại bản đồ
 let isBlockMode = false; // Biến trạng thái vẽ đường cấm
 let isDrawing = false; // Biến đang trong quá trình vẽ đường cấm
-let algorithm = "Dijkstra"; // Biến trạng thái thuật toán tìm đường
 let selectedPoints = []; // Danh sách các điểm được chọn
 let blockedEdges = []; // Danh sách cạnh bị cấm
 let startPoint = null; //
@@ -350,11 +349,7 @@ const googleIcon = L.icon({
 });
 
 /*----------------------------------- Hiện đường đi trên bản đổ --------------------------------*/
-document.getElementById("togglePaths").addEventListener("click", () => {
-  if (selectedPoints.length === 2) {
-    findAndDrawPath();
-  }
-});
+document.getElementById("togglePaths").addEventListener("click", findAndDrawPath);
 
 /*----------------------------------Xử lý sự kiện trên bàn đồ------------------------------------------------*/
 function isPointInPolygon(point, polygonVertices) {
@@ -725,7 +720,7 @@ map.on("click", function (e) {
 
       setTimeout(() => {
         const currentPopup = map._popup;
-        if (currentPopup && currentPopup.getContent().includes("nằm ngoài khu vực Phường Trúc Bạch")) {
+        if (currentPopup && String(currentPopup.getContent()).includes("nằm ngoài khu vực Phường Trúc Bạch")) {
           map.closePopup();
         }
       }, 4000);
@@ -978,119 +973,74 @@ function displayPathfindingError(errorMessage) {
   }, 3000);
 }
 
-function findAndDrawPath() {
-  if (selectedPoints.length < 2) {
-    console.warn("Cần chọn đủ 2 điểm để tìm đường.");
-    // Có thể hiển thị thông báo cho người dùng ở đây nếu muốn
-    return;
-  }
+// Snapshot the same endpoints and road conditions for all searches.
+function routeScenario() {
+  if (selectedPoints.length !== 2) return null;
+  return {
+    start: selectedPoints[0],
+    end: selectedPoints[1],
+    blocked_edges: blockedEdges,
+    traffic_edges: trafficEdges,
+    traffic_level: Number(trafficInput.value) || 1,
+    flood_edges: floodEdges,
+    flood_level: Number(floodInput.value) || 1,
+    one_way_edges: oneWayEdges,
+    max_depth_iddfs: 100000
+  };
+}
 
-  const startNode = selectedPoints[0];
-  const endNode = selectedPoints[1];
-  const selectedAlgorithm = algorithmSelect ? algorithmSelect.value : "Dijkstra"; // Lấy thuật toán hiện tại
-
-  // Lấy các giá trị hệ số từ UI (nếu có)
-  const currentTrafficLevel = document.getElementById("trafficLevel") ? parseInt(document.getElementById("trafficLevel").value) : 1;
-  const currentFloodLevel = document.getElementById("floodLevel") ? parseInt(document.getElementById("floodLevel").value) : 1;
-  const maxDepthForIDDFS = 100000;
-
-  console.log(`Tìm đường từ ${startNode} đến ${endNode} bằng ${selectedAlgorithm}`);
-
-  // Xóa đường cũ (nếu có) trước khi gửi yêu cầu mới
-  map.eachLayer(function (layer) {
-    if (layer.options && layer.options.id === 'path-polyline-guest') {
-      map.removeLayer(layer);
-    }
-  });
-
-  fetch("/find_path", {
+async function requestRoute(scenario, name, signal) {
+  const response = await fetch("/find_path", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      start: startNode,
-      end: endNode,
-      algorithm: selectedAlgorithm,
-      blocked_edges: typeof blockedEdges !== 'undefined' ? blockedEdges : [],
-      traffic_edges: typeof trafficEdges !== 'undefined' ? trafficEdges : [],
-      traffic_level: currentTrafficLevel,
-      flood_edges: typeof floodEdges !== 'undefined' ? floodEdges : [],
-      flood_level: currentFloodLevel,
-      one_way_edges: typeof oneWayEdges !== 'undefined' ? oneWayEdges : [],
-      max_depth_iddfs: maxDepthForIDDFS
-    }),
-  })
-    .then((res) => {
-      if (!res.ok) {
-        return res.json().then(errorData => {
-          let err = new Error(errorData.error || `Lỗi ${res.status} từ server.`);
-          err.data = errorData;
-          throw err;
-        });
-      }
-      return res.json();
-    })
-    .then((data) => {
-      if (data.path && data.path.length > 0) {
-        console.log("Đường đi nhận được:", data.path);
-        console.log("Thời gian ước tính (cost_with_factors):", data.cost_with_factors);
-        console.log("Quãng đường thực tế (real_distance):", data.real_distance);
-
-        drawPath(data.path, data.cost_with_factors, data.real_distance, selectedAlgorithm);
-
-        // Tùy chọn: Hiển thị các node đã duyệt (data.explored_nodes)
-        // Ví dụ: drawExploredNodes(data.explored_nodes);
-      } else {
-        displayPathfindingError(data.error || "Không tìm thấy đường đi phù hợp.");
-      }
-    })
-    .catch((err) => {
-      console.error("Lỗi trong findAndDrawPath:", err);
-      let errorMessage = "Không thể kết nối đến máy chủ hoặc có lỗi không xác định.";
-      if (err && err.data && err.data.error) {
-        errorMessage = err.data.error;
-      } else if (err && err.message) {
-        errorMessage = err.message.toLowerCase().includes("failed to fetch") ?
-          "Không thể kết nối tới máy chủ (app.py chưa chạy hoặc có lỗi mạng)." :
-          err.message;
-      }
-      displayPathfindingError(errorMessage);
-    });
-}
-// ----------------------------------- Xử lý thuật toán ------------------------------
-// Trong main.js (khoảng dòng 450 hoặc gần đó)
-
-algorithmSelect.addEventListener("change", function () {
-  algorithm = this.value;
-  if (selectedPoints.length === 2) {
-    const mapCenter = map.getCenter();
-
-    const notice = L.popup({
-      className: 'info-leaflet-popup synced-leaflet-popup compact-point-popup',
-      autoClose: true,
-      closeOnClick: true,
-    })
-      .setLatLng(mapCenter) // Hiển thị popup ở giữa màn hình bản đồ
-      .setContent(`Đã chọn thuật toán: <b>${algorithm}</b>.<br>Đang làm mới đường đi... 🤖`)
-      .openOn(map);
-
-    setTimeout(() => notice.close(), 2000);
-
-    getAlgorithm(); // Gọi hàm để làm mới đường đi
-  }
-});
-
-function getAlgorithm() {
-  map.eachLayer(function (layer) {
-    if (
-      layer instanceof L.Polyline && // Là Polyline
-      !(layer instanceof L.TileLayer) && // Không phải TileLayer
-      layer.options.color === "green" // Có màu xanh
-    ) {
-      map.removeLayer(layer);
-    }
+    body: JSON.stringify({ ...scenario, algorithm: name }),
+    signal
   });
-  findAndDrawPath();
+  const data = await response.json();
+  if (response.ok && (!Number.isFinite(data.runtime_ms) || !Array.isArray(data.explored_nodes))) {
+    throw new Error("Hãy cập nhật máy chủ Flask để nhận đủ số liệu so sánh.");
+  }
+  if (response.status === 404 && Array.isArray(data.explored_nodes)) return data;
+  if (!response.ok || !data.path?.length) {
+    throw new Error(data.error || "Không nhận được kết quả tìm đường.");
+  }
+  return data;
 }
+
+let routeRequest = null;
+function cancelRouteRequest() {
+  routeRequest?.abort();
+  routeRequest = null;
+  document.getElementById("togglePaths").textContent = "Bắt đầu tìm đường";
+}
+
+async function findAndDrawPath() {
+  const scenario = routeScenario();
+  if (!scenario) {
+    displayPathfindingError("Hãy chọn điểm đầu và điểm cuối trên bản đồ.");
+    return;
+  }
+  cancelRouteRequest();
+  const pending = new AbortController();
+  routeRequest = pending;
+  const name = algorithmSelect.value;
+  document.getElementById("togglePaths").textContent = "Đang tìm đường…";
+  guestPathPolyline?.remove();
+  try {
+    const data = await requestRoute(scenario, name, pending.signal);
+    if (pending.signal.aborted) return;
+    if (data.path) drawPath(data, name);
+    else displayPathfindingError(data.error);
+  } catch (err) {
+    if (!pending.signal.aborted) displayPathfindingError(err.message);
+  } finally {
+    if (routeRequest === pending) cancelRouteRequest();
+  }
+}
+
+algorithmSelect.addEventListener("change", () => {
+  if (selectedPoints.length === 2) findAndDrawPath();
+});
 
 /*---------------------------------------------------- Xử lý ngập lụt ---------------------------*/
 document.getElementById("floodBtn").addEventListener("click", function () {
@@ -1513,6 +1463,7 @@ placeObstacleBtn.addEventListener("click", function () {
 
 /*-------------------------------------- Xử lý sự kiện Reset -------------------------------------*/
 function resetMapWithGuest() {
+  cancelRouteRequest();
   selectedPoints = [];
   startPoint = null;
   isDrawing = false;
@@ -1883,29 +1834,9 @@ function displayNodeAndDirectNeighbors(targetNodeIds) {
   }
 }
 
-function drawPath(pathNodeIds, costWithFactors, realDistance, algorithmUsed) {
-  // Xóa đường đi cũ của guest nếu có
-  algorithmSelect.disabled = true; // Khóa
-  togglePaths.disabled = true;
-  roleToggle.disabled = true;
-  guestResetButton.disabled = true;
-  if (guestPathPolyline && map.hasLayer(guestPathPolyline)) {
-    map.removeLayer(guestPathPolyline);
-    guestPathPolyline = null;
-  }
-  // Cũng có thể bạn dùng ID để xóa, đảm bảo nó được xóa:
-  map.eachLayer(function (layer) {
-    if (layer.options && layer.options.id === 'path-polyline-guest') {
-      map.removeLayer(layer);
-    }
-  });
-
-
-  if (!pathNodeIds || pathNodeIds.length < 2) {
-    console.warn("drawPath: Đường đi không hợp lệ hoặc không đủ điểm để vẽ.");
-    return;
-  }
-
+function drawPath(data, algorithmUsed, animate = true) {
+  const { path: pathNodeIds, cost_with_factors: costWithFactors, real_distance: realDistance } = data;
+  guestPathPolyline?.remove();
   const latlngs = pathNodeIds.map((id) => {
     const node = nodes.find((n) => n.node_id === id);
     if (!node) {
@@ -1921,7 +1852,7 @@ function drawPath(pathNodeIds, costWithFactors, realDistance, algorithmUsed) {
   }
 
   // Tạo đối tượng polyline, ban đầu chỉ với điểm đầu tiên để bắt đầu animation
-  guestPathPolyline = L.polyline([latlngs[0]], { // Khởi tạo với điểm đầu tiên
+  guestPathPolyline = L.polyline(animate ? [latlngs[0]] : latlngs, {
     color: "#28a745", // Màu xanh lá cây cho đường đi
     weight: 6,        // Độ dày của đường
     opacity: 0.85,
@@ -1968,49 +1899,44 @@ function drawPath(pathNodeIds, costWithFactors, realDistance, algorithmUsed) {
   } else {
     popupContent += `<br><i class="fas fa-ruler-combined" style="margin-right: 5px;"></i>Quãng đường thực tế: Không có`;
   }
-  const averageSpeedKmph = "15";
-  popupContent += `<br><i class="fas fa-tachometer-alt" style="margin-right: 5px;"></i>Vận tốc trung bình: ${averageSpeedKmph} km/h`;
+  if (costWithFactors > 0) {
+    const speed = (realDistance / costWithFactors * 3.6).toFixed(1);
+    popupContent += `<br>Vận tốc trung bình: ${speed} km/h`;
+  }
+  popupContent += `<br>Đỉnh đã xét: ${data.explored_nodes.length}`;
+  popupContent += `<br>Thời gian tính toán: ${data.runtime_ms.toFixed(3)} ms`;
+  if (data.weight) {
+    const percent = Math.round((data.weight - 1) * 100);
+    popupContent += `<br>W = ${data.weight.toFixed(2)} (sai số tối đa ${percent}%)`;
+  }
   popupContent += `</div>`;
 
-  // Animation
-  let currentIndex = 1;
-  const animationSpeed = 80;
-  const totalSegments = latlngs.length - 1;
-  let segmentsDrawn = 0;
-
-  function animatePathDrawing() {
-    if (currentIndex < latlngs.length && guestPathPolyline && map.hasLayer(guestPathPolyline)) {
-      guestPathPolyline.addLatLng(L.latLng(latlngs[currentIndex]));
-      segmentsDrawn++;
-
-      if (segmentsDrawn % 20 === 0 || segmentsDrawn === totalSegments) { // Cập nhật view sau mỗi 5 đoạn hoặc khi kết thúc
-        map.panTo(L.latLng(latlngs[currentIndex]), { animate: true, duration: 0.3 });
-      }
-
-      currentIndex++;
-      setTimeout(animatePathDrawing, animationSpeed);
-    } else if (guestPathPolyline && map.hasLayer(guestPathPolyline)) {
-      const route = guestPathPolyline;
-      route.bindPopup(popupContent, {
-        className: 'synced-leaflet-popup path-info-leaflet-popup',
-        closeOnClick: false,
-        autoClose: false,
-        autoPan: false
-      });
-      algorithmSelect.disabled = false;
-      togglePaths.disabled = false;
-      roleToggle.disabled = false;
-      guestResetButton.disabled = false;
-      setTimeout(() => {
-        if (map.hasLayer(route)) {
-          map.fitBounds(route.getBounds().pad(0.3));
-          route.openPopup();
-        }
-      }, 500);
+  const route = guestPathPolyline;
+  let index = animate ? 1 : latlngs.length;
+  function drawSegment() {
+    if (!map.hasLayer(route)) return;
+    if (index < latlngs.length) {
+      route.addLatLng(latlngs[index++]);
+      if (index % 20 === 0) map.panTo(latlngs[index - 1], { animate: true, duration: 0.3 });
+      setTimeout(drawSegment, 80);
+      return;
     }
+    route.bindPopup(popupContent, {
+      className: 'synced-leaflet-popup path-info-leaflet-popup',
+      closeOnClick: false,
+      autoClose: false,
+      autoPan: false
+    });
+    const panel = document.getElementById("control-panel");
+    const phone = window.matchMedia("(max-width: 760px)").matches;
+    map.fitBounds(route.getBounds().pad(0.3), {
+      paddingTopLeft: [20, 90],
+      paddingBottomRight: phone ? [20, panel.offsetHeight + 20] : [panel.offsetWidth + 30, 20],
+      maxZoom: 19
+    });
+    route.openPopup();
   }
-
-  animatePathDrawing();
+  drawSegment();
 }
 
 function distanceToLine(point, lineStart, lineEnd) {
