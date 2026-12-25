@@ -34,7 +34,7 @@ Routing uses a local [OpenStreetMap](https://www.openstreetmap.org/copyright) sn
 
 ## 🌐 Demo
 
-- You can try the **PathFinder** demo Front-end online at: [PathFinder](https://ai-2026-1-3f1y.onrender.com/)
+- You can try the **PathFinder** demo Front-end online at: [PathFinder](https://ai-2026-1-snne.onrender.com/)
   
 - Video demo **PathFinder** for your reference: [VideoDemo](https://www.youtube.com/watch?v=8NypaoHDafA)
 
