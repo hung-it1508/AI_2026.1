@@ -40,61 +40,59 @@ Routing uses a local [OpenStreetMap](https://www.openstreetmap.org/copyright) sn
 
 ## 🗂️ Project Structure
 
-```bash
+```text
 AI_2026.1/
-│
-├── .idea/
-│
-├── .vscode/
-│
-├── __pycache__/
-│
-├── benchmark/                # Offline comparison, CSV, charts and HTML report
-│
-├── algorithm/                 
+├── algorithm/                        # 10 pathfinding algorithms
 │   ├── a_star.py
-│   ├── bidirectional.py
 │   ├── bfs.py
+│   ├── bidirectional.py              # Bidirectional Dijkstra, BAE* and WBAE*
 │   ├── dfs.py
 │   ├── dijkstra.py
 │   ├── greedy_best_first.py
 │   ├── iterative_deepening_dfs.py
 │   └── uniform_cost_search.py
-│
+├── benchmark/                        # Offline experiments and reports
+│   ├── __init__.py
+│   ├── __main__.py
+│   ├── benchmark.py
+│   ├── charts.py
+│   ├── report.html                   # HTML report template
+│   └── README.md
 ├── data/
-│   ├── raw/truc_bach_osm.json
-│   ├── truc_bach_boundary.geojson
-│   ├── fileCsv/
-│       ├── adj_list.csv
-│       ├── adj_list_with_weights.csv
-│       ├── nodes.csv
-│       └── nodes_latlon.csv
-│   └── fileJs/
+│   ├── raw/truc_bach_osm.json        # OpenStreetMap snapshot
+│   ├── truc_bach_boundary.geojson    # Study area boundary
+│   ├── fileCsv/                      # Graph and coordinates for Python
+│   │   ├── adj_list.csv
+│   │   ├── adj_list_with_weights.csv
+│   │   ├── nodes.csv
+│   │   └── nodes_latlon.csv
+│   └── fileJs/                       # Graph and coordinates for the browser
 │       ├── adj_list.js
-│       ├── adj_list_with_weights.js      
+│       ├── adj_list_with_weights.js
 │       └── nodes.js
-│
-├── getdata/
+├── getdata/                          # Road graph preparation
 │   ├── adj_list_with_weights.py
 │   ├── checkvisualize.py
 │   ├── datalatlon.py
-│   └── laydulieunode.py
-│
+│   ├── laydulieunode.py
+│   └── README.md
+├── tests/                            # Data, routing and benchmark tests
+│   ├── test_benchmark.py
+│   ├── test_bidirectional.py
+│   ├── test_map_data.py
+│   └── test_routing.py
 ├── ui/
 │   ├── css/
-│       └── styles.css
+│   │   ├── favicon.png
+│   │   └── styles.css
 │   └── js/
-│       ├── comparison.js
-│       └── main.js
-│
-├── app.py
-│
-├── index.html
-│
-├── requirements.txt
-│
-├── run.ps1
-│
+│       ├── comparison.js             # Algorithm comparison table
+│       └── main.js                   # Map, route display and traffic controls
+├── app.py                            # Flask server and routing API
+├── index.html                        # Web interface
+├── requirements.txt                  # Python dependencies
+├── run.ps1                           # Windows launcher
+├── .gitignore
 └── README.md
 ```
 
