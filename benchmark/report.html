@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>So sánh thuật toán tìm đường tại Trúc Bạch</title>
+<style>
+:root{--ink:#132d43;--muted:#496276;--line:#d8e2ea;--red:#b71937;--sea:#007568;--blue:#23599b}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f5f7f9;font:16px/1.55 system-ui,Arial,sans-serif}
+main,header>div{width:min(1190px,94%);margin:auto}header{border-top:6px solid var(--red);background:white;border-bottom:1px solid var(--line);padding:30px 0 25px}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,3.2vw,41px);line-height:1.24;letter-spacing:-.035em;margin:.3em 0}h2{font-size:23px;line-height:1.35;margin-bottom:5px}
+p,figcaption,footer{color:var(--muted)}small{font-weight:700;letter-spacing:.1em;color:var(--red)}
+section{margin:30px 0}button,select{font:inherit;color:var(--ink);cursor:pointer}
+.tabs, .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:16px 0}
+button,select{background:white;border:1px solid #b6c8d6;border-radius:6px;padding:8px 13px;font-weight:580;font-size:14px}
+select{max-width:100%}button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+button:hover,select:hover{border-color:var(--red)}a{color:var(--blue)}.tabs a{margin-left:auto;font-size:14px}
+#extra:valid{background:var(--ink);color:white}#insight{margin-top:10px;color:var(--ink);font-weight:570}
+#chart{display:block;width:100%;height:auto;border:1px solid var(--line)}.scroll{overflow:auto;margin:14px 0;border:1px solid var(--line);background:white}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+th,td{text-align:right;padding:10px 13px;border-bottom:1px solid #e2e8ee}
+th{font-weight:650}thead{background:#e7eef3}tbody tr:last-child>*{border:0}th:first-child{text-align:left}
+tbody tr:hover,tbody tr.selected{background:#edf6f5}td.good{color:var(--sea);font-weight:650}td.warn{color:#9e4110;font-weight:650}
+.tabletitle{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;justify-content:space-between}
+#route{display:flex;flex-wrap:wrap;gap:20px;align-items:center;background:white;border:1px solid var(--line);padding:22px}
+#route[hidden]{display:none}svg{width:min(100%,510px);max-height:420px;flex:1 1 340px;background:#f8fafb}
+article{flex:1 1 285px}article p{margin:10px 0}h3{font-size:22px;margin:0 0 10px}figcaption{font-size:13px}
+details{margin:20px 0}summary{cursor:pointer;font-weight:650}details p{margin:10px 0;max-width:920px}
+footer{font-size:13px;padding:14px 0 32px;border-top:1px solid var(--line)}
+@media(max-width:720px){.tabs a{margin-left:0}section{margin:22px 0}.controls label{width:100%}#route{padding:11px}.scroll{font-size:13px}th,td{padding:9px}}
+</style>
+<header><div><small>TRÚC BẠCH &nbsp; / &nbsp; HÀ NỘI</small>
+<h1>So sánh 10 thuật toán tìm đường</h1><p id="context"></p></div></header>
+<main>
+<section>
+<div class="tabs" aria-label="Chọn biểu đồ">
+<button data-index="0">Tỷ lệ tối ưu</button><button data-index="4">Thời gian theo hạng Dijkstra</button>
+<select id="extra" aria-label="Biểu đồ bổ sung" required>
+<option value="" disabled selected>Biểu đồ bổ sung</option>
+<option value="1">Trung vị và P95</option><option value="2">Số nút đã xét</option><option value="3">A* và BAE*</option>
+</select>
+<a id="download" download>Tải ảnh PNG</a></div>
+<img id="chart" alt="Kết quả thử nghiệm">
+<p id="insight" aria-live="polite"></p>
+</section>
+<section>
+<div class="tabletitle"><h2>Kết quả tổng hợp</h2>
+<label>Sắp xếp theo <select id="order"><option value="optimal">Số cặp tối ưu</option><option value="median_ms">Trung vị thời gian tính</option><option value="mean_nodes">Số nút trung bình</option><option value="mean_gap_pct">Độ lệch trung bình</option></select></label></div>
+<p>Tối ưu nghĩa là thời gian di chuyển theo mô hình nhỏ nhất. Tỷ lệ tối ưu tính trên toàn bộ mẫu. Thời gian tính, số nút và độ lệch chỉ tính trên những cặp hoàn tất đủ lượt.</p>
+<div class="scroll"><table><thead><tr><th>Thuật toán</th><th>Hoàn tất</th><th>Tối ưu</th><th>Quá hạn</th><th>Lỗi</th><th>Trung vị (ms)</th><th>P95 (ms)</th><th>Nút TB</th><th>Lệch TB</th><th>Lệch tối đa</th></tr></thead><tbody id="summary"></tbody></table></div>
+</section>
+<section>
+<h2>Đối chiếu từng cặp điểm</h2>
+<p>Chọn một tuyến để so với Dijkstra. Độ lệch tính theo thời gian di chuyển dự kiến.</p>
+<div class="controls"><label>Cặp điểm <select id="pair"></select></label><label>Thuật toán <select id="method"></select></label><button id="example">Cặp có độ lệch cao nhất</button></div>
+<div id="route">
+<svg viewBox="0 0 1200 1080" role="img" aria-label="Mạng đường và hai lộ trình">
+<path id="roads" stroke="#cfdae3" stroke-width="3.6" fill="none"/>
+<path id="base" stroke="#23599b" stroke-width="16" stroke-linejoin="round" fill="none"/>
+<path id="candidate" stroke="#c21e40" stroke-width="8" stroke-linejoin="round" fill="none"/>
+<g id="start"><circle r="24" fill="#132d43" stroke="white" stroke-width="4"/><text text-anchor="middle" y="10" font-size="30" font-weight="bold" fill="white">A</text></g>
+<g id="end"><circle r="24" fill="#132d43" stroke="white" stroke-width="4"/><text text-anchor="middle" y="10" font-size="30" font-weight="bold" fill="white">B</text></g>
+</svg>
+<article><h3 id="headline"></h3><p id="chosen" style="color:var(--red)"></p><p id="reference" style="color:var(--blue)"></p><p id="difference"></p>
+<figcaption>Sơ đồ nối các nút theo tọa độ trong đồ thị. Hai tuyến trùng nhau khi nét đỏ nằm trên nét xanh. Dữ liệu © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</figcaption></article>
+</div>
+<div class="scroll"><table><thead><tr><th>Thuật toán</th><th>Kết quả</th><th>Chiều dài (m)</th><th>Di chuyển (giây)</th><th>Độ lệch</th><th>Số cạnh</th><th>Nút đã xét</th><th>Tính (ms)</th></tr></thead><tbody id="detail"></tbody></table></div>
+</section>
+<details><summary>Phương pháp, giới hạn và tài liệu tham khảo</summary>
+<p id="protocol"></p>
+<p>Dijkstra là mốc so sánh. NetworkX đọc dữ liệu từ CSV và kiểm tra chi phí nhỏ nhất. Độ lệch bằng 100 × (thời gian đi của tuyến / thời gian đi tối ưu − 1)%. BFS và IDDFS tối thiểu hóa số cạnh. Một tuyến ít cạnh vẫn có thể đi lâu hơn.</p>
+<p>Hạng Dijkstra đếm số nút được xét trước đích, với nút xuất phát ở hạng 0, theo <a href="https://turing.iem.thm.de/routeplanning/hwy/esaHwyHierarchies.pdf#page=3">Sanders và Schultes</a>. Biểu đồ dùng thời gian trung vị như <a href="https://arxiv.org/pdf/1504.05140#page=25">Bast và cộng sự, hình 8</a>. Nhóm chia mẫu sẵn có thành tối đa 5 nhóm theo hạng, giữ các hạng bằng nhau cùng nhóm. Hạng phản ánh phạm vi tìm kiếm của Dijkstra trên một bản đồ cố định.</p>
+<p>Dijkstra và UCS cùng ưu tiên chi phí tích lũy nhỏ nhất. Để kiểm tra nút đã xét, Dijkstra dùng danh sách còn UCS dùng tập hợp. Thời gian tính gồm cả các bước riêng như dựng đồ thị ngược hoặc đọc tệp. Mỗi cặp lấy trung vị của các lượt đo. Ít nhất 95% số cặp hoàn tất có thời gian tính không vượt quá P95.</p>
+<p id="bound"></p>
+<p><a href="https://ojs.aaai.org/index.php/AAAI/article/download/41046/45007">Shperberg và cộng sự, AAAI 2026</a> đánh giá số lần mở rộng nút và chất lượng lời giải. Ứng dụng đếm mỗi nút một lần, kể cả khi xét lại hoặc xét từ hai hướng. Kết quả chỉ mô tả bản cài đặt, bản đồ và máy đã đo.</p>
+</details>
+<footer id="source"></footer>
+</main>
+<script>
+const {meta,summary,results,ranks,images,geometry}=/*BENCHMARK_DATA*/null;
+const el=id=>document.getElementById(id);
+const f=(v,d=0,s="")=>v==null||v===""?"—":Number(v).toLocaleString("vi-VN",{minimumFractionDigits:d,maximumFractionDigits:d})+s;
+const captions=["Tỷ lệ tối ưu","Thời gian tính","Số nút đã xét","Đối chiếu A* và BAE*","Thời gian theo hạng Dijkstra"];
+const tabs=[...document.querySelectorAll(".tabs button")];
+function rankNote(){
+  const groups=new Set(ranks.map(r=>r.group));
+  if(!groups.size)return "";
+  const best=new Map();
+  for(const g of groups){
+    const rows=ranks.filter(r=>r.group===g);
+    const min=Math.min(...rows.map(r=>r.median_ms));
+    const names=rows.filter(r=>r.median_ms===min).map(r=>r.algorithm).join(" và ");
+    if(!best.has(names))best.set(names,[]);
+    best.get(names).push(g);
+  }
+  return [...best].map(([name,ids])=>name+" có thời gian tính trung vị thấp nhất ở nhóm "+ids.join(", ")+".").join(" ");
+}
+const full=summary.filter(a=>a.optimal===meta.pairs);
+const notes=[
+  full.length+" thuật toán tìm được tuyến tối ưu cho cả "+meta.pairs+" cặp. BFS và IDDFS ưu tiên số cạnh ít nhất, nên tuyến có thể mất nhiều thời gian di chuyển hơn.",
+  "Chỉ đối chiếu tốc độ trực tiếp giữa các thuật toán đã hoàn tất trên cùng tập cặp điểm.",
+  "Mỗi nút chỉ được đếm một lần. Thuật toán có thể xét lại một nút nhiều lần.",
+  "BAE* dựng đồ thị ngược cho mỗi lần tìm đường. Thời gian đo bao gồm cả bước này.",
+  rankNote()
+];
+function chart(i){
+  tabs.forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.index)===i));
+  el("extra").value=i>0&&i<4?String(i):"";
+  el("insight").textContent=notes[i];
+  el("chart").src="data:image/png;base64,"+images[i];
+  el("chart").alt=captions[i]; el("download").href=el("chart").src;
+  el("download").download="truc-bach-"+(i+1)+".png";
+}
+tabs.forEach(b=>b.onclick=()=>chart(Number(b.dataset.index)));
+el("extra").onchange=()=>chart(Number(el("extra").value));chart(0);
+el("context").textContent=meta.pairs+" cặp điểm có đường nối · "+meta.repeats+" lượt mỗi cặp · "+meta.timeout_ms+" ms mỗi lượt · Không thêm sự cố";
+el("bound").textContent="WBAE* dùng W = "+f(meta.wbae_weight,2)+", cho phép chi phí cao hơn tối ưu tối đa "+f(100*(meta.wbae_weight-1),1,"%")+" khi heuristic nhất quán. Biểu đồ đường chỉ so sánh năm thuật toán có mục tiêu tìm đúng chi phí tối ưu.";
+el("source").textContent="AI_2026.1  /  "+(meta.git_head||"").slice(0,7)+"  ·  "+meta.started.slice(0,10)+"  ·  Python "+meta.python+"  ·  NetworkX "+meta.networkx+"  ·  "+meta.platform;
+el("protocol").textContent="Chọn ngẫu nhiên "+meta.pairs+" cặp có thứ tự, không trùng nhau, với seed "+meta.seed+". Dữ liệu gồm "+f(meta.nodes)+" nút và "+f(meta.directed_edges)+" cạnh có hướng. Mọi cạnh dùng cùng vận tốc "+f(meta.speed_mps,2)+" m/s nên tuyến nhanh nhất cũng ngắn nhất trong thử nghiệm này. Mỗi vòng xáo trộn thứ tự thuật toán. Chỉ cần một lượt quá "+meta.timeout_ms+" ms, cả cặp được ghi quá hạn nếu không có lỗi.";
+function addRow(id,name,values,selected=false){
+  const tr=el(id).insertRow();if(selected)tr.className="selected";
+  const th=document.createElement("th");th.scope="row";th.textContent=name;tr.append(th);
+  for(const val of values){const cell=tr.insertCell();cell.textContent=val;
+    if(val==="Tối ưu"||val==="100,0%")cell.className="good";
+    if(val==="Quá hạn"||val==="Lỗi")cell.className="warn";
+  }
+}
+function updateTable(){
+  const key=el("order").value;
+  el("summary").replaceChildren();
+  const order=key==="optimal"?(a,b)=>b.optimal-a.optimal:(a,b)=>(a[key]??Infinity)-(b[key]??Infinity);
+  for(const a of [...summary].sort(order)){
+    addRow("summary",a.algorithm,[a.completed+"/"+a.pairs,f(a.optimal_pct,1,"%"),a.timeout,a.error,f(a.median_ms,3),f(a.p95_ms,3),f(a.mean_nodes,2),f(a.mean_gap_pct,2,"%"),f(a.max_gap_pct,2,"%")]);
+  }
+}
+el("order").onchange=updateTable;updateTable();
+const pairs=new Map();
+for(const row of results){
+  if(!pairs.has(row.pair_id)){
+    pairs.set(row.pair_id,[]);
+    el("pair").add(new Option("#"+row.pair_id+"   ·   "+row.start+" → "+row.end,row.pair_id));
+  }
+  pairs.get(row.pair_id).push(row);
+}
+for(const a of summary)el("method").add(new Option(a.algorithm,a.algorithm));
+el("method").value="WBAE*";
+function xy(id){
+  const [x,y]=geometry.nodes[id];return Math.round(x*970+45)+" "+Math.round(1020-y*970);
+}
+if(geometry)el("roads").setAttribute("d",geometry.roads.map(([u,v])=>"M"+xy(u)+"L"+xy(v)).join(""));
+else el("route").hidden=true;
+const labels={optimal:"Tối ưu",slower:"Đi lâu hơn",timeout:"Quá hạn",error:"Lỗi"};
+function updatePair(){
+  const rows=pairs.get(el("pair").value);
+  const current=rows.find(r=>r.algorithm===el("method").value),base=rows.find(r=>r.algorithm==="Dijkstra");
+  el("detail").replaceChildren();
+  for(const r of rows){
+    addRow("detail",r.algorithm,[labels[r.status],f(r.distance_m,2),f(r.travel_s,2),f(r.gap_pct,2,"%"),f(r.hops),f(r.distinct_nodes),f(r.runtime_ms,3)],r===current);
+  }
+  if(!geometry)return;
+  const route=r=>r.path?"M"+r.path.split(" ").map(xy).join("L"):"";
+  el("candidate").setAttribute("d",route(current));el("base").setAttribute("d",route(base));
+  for(const k of ["start","end"])el(k).setAttribute("transform","translate("+xy(current[k])+")");
+  el("headline").textContent="A · Nút "+current.start+"  →  B · Nút "+current.end;
+  const describe=r=>r.algorithm+"  ·  "+(r.path?f(r.distance_m,2," m")+"  ·  "+f(r.travel_s,2," giây"):labels[r.status]);
+  el("chosen").textContent=describe(current);el("reference").textContent=describe(base);
+  el("difference").textContent=current.path?"Chênh lệch so với tối ưu "+f(current.gap_pct,2,"%")+". Thời gian tính "+f(current.runtime_ms,3," ms")+".":current.ok_runs+"/"+current.repeats+" lượt hoàn tất. Không tính độ lệch cho cặp này.";
+}
+function example(){
+  const rows=results.filter(r=>r.algorithm===el("method").value&&r.path);
+  if(rows.length)el("pair").value=rows.sort((a,b)=>b.gap_pct-a.gap_pct)[0].pair_id;
+  updatePair();
+}
+el("pair").onchange=el("method").onchange=updatePair;
+el("example").onclick=example;example();
+</script>
+</html>

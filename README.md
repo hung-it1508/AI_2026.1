@@ -41,13 +41,15 @@ Routing uses a local [OpenStreetMap](https://www.openstreetmap.org/copyright) sn
 ## 🗂️ Project Structure
 
 ```bash
-Project_AI_20242/
+AI_2026.1/
 │
 ├── .idea/
 │
 ├── .vscode/
 │
 ├── __pycache__/
+│
+├── benchmark/                # Offline comparison, CSV, charts and HTML report
 │
 ├── algorithm/                 
 │   ├── a_star.py
@@ -135,6 +137,59 @@ travel cost may exceed the optimum by up to 10%. This bound relies on consistenc
 If faster edges are added, recheck the speed bound used by the heuristic.
 
 Run `python -m unittest discover -s tests -v` from the project root.
+
+## Thử nghiệm tự động trên 100 cặp điểm
+
+Chương trình so sánh **10 thuật toán trên cùng 100 cặp điểm có đường đi** ở Trúc Bạch.
+Mỗi thuật toán chạy 3 lượt cho mỗi cặp, tổng cộng **3.000 lượt**. Mỗi lượt có giới hạn
+100 ms. Chương trình dùng bản đồ có sẵn, không thêm sự cố giao thông. Bạn có thể chạy
+thử nghiệm mà không cần mở ứng dụng web.
+
+### 1. Chạy thử nghiệm
+
+Mở terminal tại thư mục `AI_2026.1` chứa `app.py`. Nếu đã kích hoạt môi trường ảo
+và cài đủ thư viện, chỉ cần chạy `python -m benchmark`.
+
+Khi cài lần đầu, chọn nhóm lệnh phù hợp bên dưới. Bỏ qua dòng đầu nếu đã có `.venv`.
+
+**Windows (PowerShell)**
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m benchmark
+```
+
+**Linux hoặc macOS**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m benchmark
+```
+
+Để thử nhanh với 10 cặp hoặc tăng lên 500 cặp, thêm `--pairs 10` hoặc
+`--pairs 500` vào cuối lệnh chạy thử nghiệm.
+
+### 2. Xem và đối chiếu kết quả
+
+Sau khi chạy xong, mở đường dẫn **`report.html`** mà terminal in ra. Mỗi lần chạy
+tạo một thư mục riêng trong `benchmark/output/`. Git bỏ qua thư mục này.
+
+| Muốn xem | Mở tệp |
+|---|---|
+| Bảng so sánh, biểu đồ và tuyến đường của từng cặp | `report.html` trong trình duyệt |
+| Bảng tổng hợp 10 thuật toán để đưa vào báo cáo | `summary.csv` trong Excel hoặc Google Sheets |
+| Kết quả từng cặp và từng lượt chạy, kể cả lượt quá hạn | `results.csv` và `trials.csv` |
+| Hai biểu đồ dùng trong phần thực nghiệm trên slide | `charts/05-hang-dijkstra.png` và `charts/04-doi-chieu.png` |
+
+Dijkstra là mốc so sánh. NetworkX kiểm tra độc lập thời gian di chuyển nhỏ nhất.
+Một cặp chỉ được tính là **đúng hạn** khi cả 3 lượt đều trả về tuyến hợp lệ trong
+giới hạn. Khi so sánh tốc độ, hãy kiểm tra các thuật toán có hoàn tất trên cùng
+tập cặp điểm hay không.
+
+Xem [hướng dẫn thực nghiệm](benchmark/README.md) để đọc các cột CSV, thay đổi
+tham số và vẽ lại biểu đồ từ dữ liệu đã lưu.
 
 ## 🛠️ Add New Algorithms
 - To add a new search algorithm:
